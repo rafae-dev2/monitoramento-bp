@@ -31,7 +31,7 @@
 (() => {
   'use strict';
 
-  const VERSAO = '6.6.0';
+  const VERSAO = '6.7.0';
   const KEY_PAINEL_FIXO = 'bperes.visual.painel-fixo.v1';
   const KEY_GEMINI_KEY = 'bperes.ia.geminiKey.v1';
   const policy = window.AlertasPolicy;
@@ -240,7 +240,7 @@
 
   const PADRAO = {
     ativo: true,
-    intervaloSeg: 45, // ciclo de polling (mínimo 30 s; o portal aceita 10 req/min por IP)
+    intervaloSeg: 20, // ciclo rápido sem ponto cego (mínimo 15 s; 2 req/20s = 6 req/min < limite 10 req/min do portal)
     amostras: 1, // 1 = dispara na leitura; 2 = exige duas leituras seguidas (menos falso-positivo, +1 ciclo)
     cooldownMin: 10, // repetição do mesmo alerta ainda ativo
     limiteVelocidade: 51, // km/h — vem da regra do tenant VELOCIDADE_EXCEDIDA_50_VL
@@ -335,7 +335,17 @@
   /* estado                                                             */
   /* ------------------------------------------------------------------ */
 
+  const KEY_RADAR_MIGRADO = 'bperes.alertas.radarRapido.v1';
   let cfg = policy.normalizeCfg(Object.assign({}, PADRAO, carregar(KEY_CFG, PADRAO)));
+  try {
+    if (localStorage.getItem(KEY_RADAR_MIGRADO) !== '1') {
+      if (Number(cfg.intervaloSeg) >= 45) {
+        cfg.intervaloSeg = 20;
+        salvar(KEY_CFG, cfg);
+      }
+      localStorage.setItem(KEY_RADAR_MIGRADO, '1');
+    }
+  } catch { /* sem storage */ }
   let meusPresets = carregar(KEY_PRESETS, []);
   let ultimoBackupPreset = carregar(KEY_PRESET_UNDO, null);
   let presetsNuvemLista = [];
@@ -395,7 +405,14 @@
 
   const frota = new Map(); // cdEquipamento => leitura consolidada
   const estados = new Map(); // "equipamento|regra" => máquina de estados
-  const ativos = new Map(); // chave => alerta exibido
+  const ativos = new Map(); // chave => alerta exibido (somente alertas realmente em curso)
+  const encerradosRecentes = new Map(); // chave => alerta recém-normalizado (evidência visual de 5 min)
+  const JANELA_ENCERRADOS_MS = 5 * 60_000;
+  const MAX_ENCERRADOS_RECENTES = 25;
+  let cicloPendenteImediato = false;
+  let sondaCorrendo = false;
+  let ultimaSondaAlarmesTs = 0;
+  let emLoteEspelho = false;
   const gestaoUltimoDisparo = new Map(); // cooldown por frente/regra, mesmo se a contagem oscilar
   let el = {};
   let catalogo = { tipos: [], expressoes: [], regras: [] };
@@ -1289,6 +1306,7 @@
           } else {
             estado.proximoErro = m.mensagem || 'stream encerrado; tentando reconectar';
             reconectar();
+            if (iniciar.escutou && cfg.ativo && agora() - (estado.ultimoCiclo || 0) > 3000) cicloImediato();
           }
         }
       } else if (m.type === 'aviso') {
@@ -1487,6 +1505,99 @@
     return flag === false || flag === 0 || /^(false|f|0|n|nao|closed|encerrad\w*)$/i.test(String(flag).trim());
   }
 
+  function podarEncerradosRecentes(ts = agora()) {
+    for (const [k, item] of encerradosRecentes) {
+      if (!item || ts - (Number(item.encerradoEm) || 0) > JANELA_ENCERRADOS_MS) {
+        encerradosRecentes.delete(k);
+      }
+    }
+    while (encerradosRecentes.size > MAX_ENCERRADOS_RECENTES) {
+      const maisAntiga = encerradosRecentes.keys().next().value;
+      if (maisAntiga === undefined) break;
+      encerradosRecentes.delete(maisAntiga);
+    }
+  }
+
+  function atualizarToastEncerrado(alertaEnc) {
+    if (!el.toasts || !alertaEnc || !alertaEnc.chave) return;
+    const sit = policy.avaliarSituacaoVivaAlerta(alertaEnc, alertaEnc.e, agora());
+    const picoStr = sit.picoTxt ? ` · pico ${sit.picoTxt}` : '';
+    for (const toast of el.toasts.querySelectorAll('.toast')) {
+      if (toast.dataset.chave !== alertaEnc.chave) continue;
+      toast.classList.add('ja-encerrado');
+      let faixa = toast.querySelector('.a-status-vivo');
+      if (!faixa) {
+        faixa = document.createElement('div');
+        faixa.className = 'a-status-vivo';
+        const txtEl = toast.querySelector('.a-txt');
+        if (txtEl && txtEl.parentNode) txtEl.parentNode.insertBefore(faixa, txtEl);
+        else toast.prepend(faixa);
+      }
+      faixa.className = 'a-status-vivo status-encerrado';
+      faixa.innerHTML = `🟢 <b>JÁ PAROU AGORA</b> · durou ${esc(sit.duracaoTxt)}${esc(picoStr)} — não cobrar como em curso`;
+      const btnWhats = toast.querySelector('[data-q="whats"]');
+      if (btnWhats) {
+        btnWhats.textContent = '📌 registro';
+        btnWhats.title = 'Alerta já normalizado — copiar apenas como registro retroativo (evita cobrança em vão)';
+      }
+    }
+  }
+
+  function encerrarAlertaComEvidencia(chave, motivo = 'normalizado', opcoes = {}) {
+    const anterior = ativos.get(chave);
+    const removido = ativos.delete(chave);
+    if (!anterior || !removido) return null;
+    if (emergenciaAtiva && emergenciaAtiva.chave === chave) fecharBannerEmergencia();
+    const tsFim = agora();
+    const inicio = Number(anterior.inicio) > 0 ? Number(anterior.inicio) : (Number(anterior.ts) > 0 ? Number(anterior.ts) : tsFim);
+    const duracaoSeg = Math.max(1, Math.round(Math.max(1000, tsFim - inicio) / 1000));
+    const picoValor = Number.isFinite(Number(anterior.picoValor))
+      ? Number(anterior.picoValor)
+      : (Number.isFinite(Number(anterior.valor)) ? Number(anterior.valor) : null);
+    const encerrado = Object.assign({}, anterior, {
+      encerradoEm: tsFim,
+      duracaoSeg,
+      picoValor,
+      motivoEncerramento: motivo,
+    });
+    if (!anterior.simulado && anterior.fonte !== 'teste') {
+      podarEncerradosRecentes(tsFim);
+      encerradosRecentes.set(chave, encerrado);
+      const regHist = hist.find((h) => h.chave === chave && !h.encerradoEm);
+      if (regHist) {
+        regHist.encerradoEm = tsFim;
+        regHist.duracaoSeg = duracaoSeg;
+        if (picoValor !== null) regHist.picoValor = picoValor;
+        regHist.motivoEncerramento = motivo;
+        salvar(KEY_HIST, hist);
+      }
+    }
+    // Marca falas ainda aguardando na fila para não gritar cobrança ao vivo de alerta que já parou!
+    if (Array.isArray(fila) && fila.length) {
+      for (const item of fila) {
+        if (item && item.alertaRef && item.alertaRef.chave === chave) {
+          item.encerradoAntesDaFala = true;
+          item.alertaRef = encerrado;
+        }
+      }
+    }
+    if (opcoes.removerToast) {
+      if (el.toasts) {
+        el.toasts.querySelectorAll('.toast').forEach((flutuante) => {
+          if (flutuante.dataset.chave === chave) flutuante.remove();
+        });
+        atualizarBotaoLimparToasts();
+      }
+    } else {
+      atualizarToastEncerrado(encerrado);
+    }
+    if (!emLoteEspelho && opcoes.silencioso !== true) {
+      renderAtivos();
+      renderCabecalho();
+    }
+    return encerrado;
+  }
+
   function fecharOficial(id, codigo) {
     const chave = id + '|sgpa:' + codigo;
     const st = estados.get(chave);
@@ -1494,7 +1605,7 @@
       st.ocorrenciasEncerradas = [...new Set([...(st.ocorrenciasEncerradas || []), st.ocorrencia])].slice(-20);
     }
     if (st) Object.assign(st, { firing: false, consec: 0, emitido: false, negados: 0 });
-    ativos.delete(chave);
+    encerrarAlertaComEvidencia(chave, 'normalizado no SGPA oficial');
   }
 
   /* ------------------------------------------------------------------ */
@@ -1914,10 +2025,11 @@
       return;
     }
     if (correndo) {
-      timer = setTimeout(ciclo, 10_000);
+      cicloPendenteImediato = true;
       return;
     }
     correndo = true;
+    cicloPendenteImediato = false;
     estado.ligado = true;
     const tsInicio = agora();
     let telemetriaNova = false;
@@ -1944,6 +2056,7 @@
         estado.fontes.alarmes = alarmesOK
           ? { status: 'ok', ultimaSucesso: agora(), erro: '' }
           : { ...estado.fontes.alarmes, status: 'falha', erro: erroFonte(resultados[1]) };
+        if (alarmesOK) ultimaSondaAlarmesTs = agora();
         if (!alarmesOK) falhas.push('alarmes oficiais: ' + estado.fontes.alarmes.erro);
       } else {
         estado.fontes.alarmes = { status: 'desligado', ultimaSucesso: estado.fontes.alarmes.ultimaSucesso, erro: '' };
@@ -1988,7 +2101,34 @@
       verificarSaudeComunicacaoSgpa(agora());
       renderAtivos();
       renderCabecalho();
-      agendar();
+      if (cicloPendenteImediato && cfg.ativo && estado.backoff === 0) {
+        cicloPendenteImediato = false;
+        clearTimeout(timer);
+        proximo = agora() + 400;
+        timer = setTimeout(ciclo, 350);
+      } else {
+        agendar();
+      }
+    }
+  }
+
+  async function sondaRapidaAlarmesOficiais() {
+    if (!iniciar.escutou || !cfg.ativo || !cfg.espelharServidor || !ctx.api || !ctx.token) return;
+    if (correndo || sondaCorrendo || estado.backoff > 0) return;
+    sondaCorrendo = true;
+    ultimaSondaAlarmesTs = agora();
+    try {
+      const lista = await chamar(rotaAlarmes());
+      if (!cfg.ativo || !Array.isArray(lista)) return;
+      estado.fontes.alarmes = { status: 'ok', ultimaSucesso: agora(), erro: '' };
+      marcarComunicacaoSgpa(agora());
+      espelharAlarmes(lista);
+      renderAtivos();
+      renderCabecalho();
+    } catch {
+      /* falhas pontuais da sonda rápida aguardam o ciclo completo */
+    } finally {
+      sondaCorrendo = false;
     }
   }
 
@@ -2014,12 +2154,32 @@
     }
   }
 
-  /* relógio fino: avalia ociosidade e janelas de tempo entre duas leituras */
+  /* relógio fino: avalia ociosidade, sondas rápidas de confirmação e janelas de tempo entre leituras */
   function tique() {
     if (!cfg.ativo) return;
     try {
       const ts = agora();
       if (frota.size) avaliarFrota(ts, 'tempo');
+      if (encerradosRecentes.size) podarEncerradosRecentes(ts);
+      if (iniciar.escutou && timer !== null && cfg.espelharServidor && !correndo && !sondaCorrendo && estado.backoff === 0) {
+        let temOficialAtivo = false;
+        let temBaixaEmConfirmacao = false;
+        for (const a of ativos.values()) {
+          if (a && a.fonte === 'portal') {
+            temOficialAtivo = true;
+            if (a.aguardandoConfirmacaoBaixa) temBaixaEmConfirmacao = true;
+          }
+        }
+        const refUltima = Math.max(Number(ultimaSondaAlarmesTs) || 0, Number(estado.fontes.alarmes && estado.fontes.alarmes.ultimaSucesso) || 0);
+        const intervaloSondaMs = temBaixaEmConfirmacao
+          ? 4000
+          : temOficialAtivo
+            ? 9000
+            : (estado.stream !== 'ao vivo' ? 12000 : 0);
+        if (intervaloSondaMs > 0 && ts - refUltima >= intervaloSondaMs) {
+          sondaRapidaAlarmesOficiais();
+        }
+      }
       verificarReescalonamentoCriticos(ts);
       verificarSaudeComunicacaoSgpa(ts);
       revisarChuvas(ts);
@@ -2764,15 +2924,7 @@
     const chave = String(id) + '|' + regra;
     const st = estados.get(chave);
     if (st) Object.assign(st, { firing: false, since: 0, consec: 0, negados: 0, emitido: false, ultimo: 0 });
-    const removido = ativos.delete(chave);
-    if (removido && el.toasts) {
-      el.toasts.querySelectorAll('.toast').forEach((flutuante) => {
-        if (flutuante.dataset.chave === chave) flutuante.remove();
-      });
-      atualizarBotaoLimparToasts();
-      renderAtivos();
-      renderCabecalho();
-    }
+    encerrarAlertaComEvidencia(chave, 'operação normalizada na telemetria', { removerToast: true });
   }
   function regraAguardandoBasculamento(e, ts, caminhoes) {
     const parada = policy.paradaImprodutiva({ operacao: 'Aguardando basculamento' });
@@ -2806,7 +2958,7 @@
       if (anterior) {
         const stAnterior = marcar(e.id, 'aguardandoCaminhao', false, ts, null);
         if (!stAnterior.firing) {
-          ativos.delete(stAnterior.chave);
+          encerrarAlertaComEvidencia(stAnterior.chave, 'saiu de aguardando caminhão');
           encerrarEstadoLocal(e.id, 'aguardandoBasculamento');
         }
       } else {
@@ -2852,7 +3004,7 @@
   function regraFrenteDividida(e, ts) {
     const liga = policy.frenteDividida(e);
     const st = marcar(e.id, 'frenteDividida', liga, ts, null);
-    if (!liga && !st.firing) ativos.delete(st.chave);
+    if (!liga && !st.firing) encerrarAlertaComEvidencia(st.chave, 'saiu de frente dividida');
     if (!liga || !st.firing) return;
 
     const instante = Math.max(Number(ts) || 0, agora());
@@ -2879,7 +3031,7 @@
   function regraSemApontamento(e, ts) {
     const liga = e.operacaoConfirmada === true && policy.semApontamento(e);
     const st = marcar(e.id, 'semApontamento', liga, ts, null);
-    if (!liga && !st.firing) ativos.delete(st.chave);
+    if (!liga && !st.firing) encerrarAlertaComEvidencia(st.chave, 'operador realizou apontamento');
     if (!st.firing) return;
     const min = Math.max(1, num(cfg.minutosSemApontamento) || 5);
     const durou = (ts - inicioReal(st, e)) / 60000;
@@ -2906,7 +3058,7 @@
     const anterior = paradaAtual.get(e.id);
     if (anterior && (!p || anterior !== p.id) && !avaliacaoSoTempo) {
       const velho = marcar(e.id, 'parada:' + anterior, false, ts, null);
-      ativos.delete(velho.chave);
+      encerrarAlertaComEvidencia(velho.chave, 'saiu da parada improdutiva');
       paradaAtual.delete(e.id);
     }
     if (!p || lim <= 0) return;
@@ -3130,7 +3282,7 @@
     const limite = policy.limiteRefeicao(cfg, e);
     const liga = limite > 0 && e.operacaoConfirmada === true && policy.emRefeicao(e);
     const st = marcar(e.id, 'refeicao', liga, ts, null);
-    if (!liga && !st.firing) ativos.delete(st.chave);
+    if (!liga && !st.firing) encerrarAlertaComEvidencia(st.chave, 'retornou da refeição');
     if (!st.firing || limite <= 0) return;
     const durou = (ts - inicioReal(st, e)) / 60000;
     if (durou <= limite) return;
@@ -3150,7 +3302,12 @@
     if (!cfg.calcularLocal || e.rpm === null) return;
     const limite = num(cfg.limiteRpm);
     if (limite <= 0) return;
-    const st = marcar(e.id, 'rpm', e.rpm >= limite, ts, e.rpm);
+    const liga = e.rpm >= limite;
+    const st = marcar(e.id, 'rpm', liga, ts, e.rpm);
+    if (!liga && !st.firing) {
+      encerrarAlertaComEvidencia(st.chave, 'RPM normalizada');
+      return;
+    }
     if (!podeDisparar(st, ts)) return;
     const v = Math.round(e.rpm);
     emitir({
@@ -3178,9 +3335,13 @@
     const stOutra = estados.get(chaveOutra);
     if (stOutra && !avaliacaoSoTempo) {
       Object.assign(stOutra, { firing: false, consec: 0, negados: 0, emitido: false, since: 0, ultimo: 0 });
-      ativos.delete(chaveOutra);
+      encerrarAlertaComEvidencia(chaveOutra, 'mudou condição de ociosidade');
     }
     const st = marcar(e.id, regra, liga, ts, e.rpm);
+    if (!liga && !st.firing) {
+      encerrarAlertaComEvidencia(st.chave, 'saiu da condição de motor ocioso');
+      return;
+    }
     if (!st.firing) return;
     const min = Math.max(1, num(cfg.minutosOcioso) || 5);
     const durou = (ts - inicioReal(st, e)) / 60000;
@@ -3201,9 +3362,10 @@
   }
 
   function purarResolvidos(ts) {
+    podarEncerradosRecentes(ts);
     for (const [chave, st] of estados) {
       if (st.firing) continue;
-      if (ativos.has(chave) && ts - (st.ultimo || 0) > 10 * 60000) ativos.delete(chave);
+      if (ativos.has(chave)) encerrarAlertaComEvidencia(chave, 'condição já normalizada', { silencioso: true });
       if (!st.ultimo && ts - (st.nascido || ts) > 30 * 60000) estados.delete(chave);
     }
   }
@@ -3215,22 +3377,49 @@
   function espelharAlarmes(itens) {
     if (!cfg.ativo || !cfg.espelharServidor) return;
     const vistos = new Set();
-    for (const a of itens || []) {
-      const id = String(a.cdEquipamento || '');
-      const codigo = String(a.cdTpAlarme || 'desconhecido');
-      if (!id) continue;
-      if (alarmeFechado(a.fgOnline) || policy.alarmeTrocaDeTurno(a.cdTpAlarme, a.descTpAlarme || a.descAlarme)) {
-        fecharOficial(id, codigo);
-        continue;
+    const eraLote = emLoteEspelho;
+    emLoteEspelho = true;
+    let alterouPainel = false;
+    try {
+      for (const a of itens || []) {
+        const id = String(a.cdEquipamento || '');
+        const codigo = String(a.cdTpAlarme || 'desconhecido');
+        if (!id) continue;
+        if (alarmeFechado(a.fgOnline) || policy.alarmeTrocaDeTurno(a.cdTpAlarme, a.descTpAlarme || a.descAlarme)) {
+          if (ativos.has(id + '|sgpa:' + codigo)) alterouPainel = true;
+          fecharOficial(id, codigo);
+          continue;
+        }
+        const chaveVista = id + '|sgpa:' + codigo;
+        vistos.add(chaveVista);
+        const ativoAnt = ativos.get(chaveVista);
+        if (ativoAnt && ativoAnt.aguardandoConfirmacaoBaixa) {
+          ativoAnt.aguardandoConfirmacaoBaixa = false;
+          alterouPainel = true;
+        }
+        emitirAlarmeOficial(a, policy.categoria(a.cdTpAlarme, a.descTpAlarme || a.descAlarme), 'portal');
       }
-      vistos.add(id + '|sgpa:' + codigo);
-      emitirAlarmeOficial(a, policy.categoria(a.cdTpAlarme, a.descTpAlarme || a.descAlarme), 'portal');
+      // Só um snapshot oficial completo pode fechar tipos oficiais ausentes.
+      for (const [chave, st] of estados) {
+        if (!chave.includes('|sgpa:') || vistos.has(chave)) continue;
+        marcar(st.id, st.regra, false, agora(), null);
+        if (!st.firing) {
+          if (ativos.has(chave)) alterouPainel = true;
+          fecharOficial(st.id, st.regra.replace(/^sgpa:/, ''));
+        } else {
+          const cardAtivo = ativos.get(chave);
+          if (cardAtivo && !cardAtivo.aguardandoConfirmacaoBaixa) {
+            cardAtivo.aguardandoConfirmacaoBaixa = true;
+            alterouPainel = true;
+          }
+        }
+      }
+    } finally {
+      emLoteEspelho = eraLote;
     }
-    // Só um snapshot oficial completo pode fechar tipos oficiais ausentes.
-    for (const [chave, st] of estados) {
-      if (!chave.includes('|sgpa:') || vistos.has(chave)) continue;
-      marcar(st.id, st.regra, false, agora(), null);
-      if (!st.firing) fecharOficial(st.id, st.regra.replace(/^sgpa:/, ''));
+    if (!emLoteEspelho && alterouPainel) {
+      renderAtivos();
+      renderCabecalho();
     }
   }
 
@@ -3316,15 +3505,21 @@
     }
     st.foraDoEscopo = false;
     const replay = estavaForaDoEscopo || (st.ocorrencia && (st.ocorrenciasEncerradas || []).includes(st.ocorrencia));
-    const medidaOficial = valorMedido(a.vlAlarme) ?? valorMedido(a.vlAlarmeMaximoAtingido);
+    const medidaAtualSgpa = valorMedido(a.vlAlarme);
+    const medidaMaxSgpa = valorMedido(a.vlAlarmeMaximoAtingido);
+    const medidaOficial = medidaAtualSgpa ?? medidaMaxSgpa;
     let valor = medidaOficial;
+    let picoCandidato = medidaMaxSgpa !== null && medidaOficial !== null ? Math.max(medidaMaxSgpa, medidaOficial) : medidaOficial;
     let fonteVelocidade = regra === 'velocidade' && medidaOficial !== null ? 'alarme oficial SGPA' : '';
     let medicaoPendente = false;
     if (regra === 'velocidade' && valor === null) {
       const idade = agora() - (Number(e.velocidadeTs) || 0);
       if (e.velocidadeTs && idade >= -5000 && idade <= Math.max(90_000, cfg.intervaloSeg * 2000)) {
         valor = valorMedido(e.velocidade);
-        if (valor !== null) fonteVelocidade = 'telemetria SGPA';
+        if (valor !== null) {
+          fonteVelocidade = 'telemetria SGPA';
+          picoCandidato = valor;
+        }
       }
       if (valor === null && !a.__medicaoTentada) {
         solicitarMedicaoVelocidade(a, via);
@@ -3342,7 +3537,7 @@
       texto = `${nomeAlarme || 'alarme não classificado'} (alarme oficial do portal)`;
     }
     const alerta = {
-      chave, regra, e, valor, fonteVelocidade, tipoAlarme: codigo, nomeAlarme,
+      chave, regra, e, valor, picoValor: picoCandidato, fonteVelocidade, tipoAlarme: codigo, nomeAlarme,
       texto,
       detalhe: `Alarme oficial · tipo ${codigo} ${nomeAlarme} · via ${via}` +
         (fonteVelocidade === 'telemetria SGPA' ? ' · velocidade complementada pela telemetria SGPA' : '') +
@@ -3364,14 +3559,25 @@
         const medida = valor !== null
           ? { valor, texto, fonteVelocidade, medicaoPendente: false }
           : regra === 'velocidade' ? { texto, medicaoPendente: false } : {};
-        Object.assign(anterior, medida, { detalhe: alerta.detalhe, e, numero: e.numero, nomeAlarme });
+        const novoPico = [anterior.picoValor, picoCandidato, valor]
+          .filter((v) => v !== null && v !== undefined && Number.isFinite(Number(v)))
+          .reduce((mx, v) => Math.max(mx, Number(v)), -Infinity);
+        Object.assign(anterior, medida, {
+          picoValor: Number.isFinite(novoPico) ? novoPico : anterior.picoValor,
+          aguardandoConfirmacaoBaixa: false,
+          detalhe: alerta.detalhe, e, numero: e.numero, nomeAlarme,
+        });
         anterior.classe = classeFala(e.nome, e.tipo, e.frente, e.grupoEquipamento);
         anterior.setor = policy.setorControle(anterior, e);
         anterior.fala = montarFala(anterior);
         anterior.notificar = policy.notificar(cfg, anterior);
         const registro = hist.find((h) => h.chave === chave);
         if (registro && valor !== null) {
-          Object.assign(registro, { valor, texto, fala: anterior.fala, detalhe: alerta.detalhe, fonteVelocidade, setor: anterior.setor });
+          Object.assign(registro, {
+            valor,
+            picoValor: anterior.picoValor,
+            texto, fala: anterior.fala, detalhe: alerta.detalhe, fonteVelocidade, setor: anterior.setor,
+          });
           salvar(KEY_HIST, hist);
         }
         renderAtivos();
@@ -3391,8 +3597,12 @@
     const regra = REGRAS[a.regra] || REGRAS.generico;
     const chave = a.chave || `${a.e.id}|${a.regra}`;
     const prev = ativos.get(chave);
+    encerradosRecentes.delete(chave);
     const jaReconhecido = acks[chave] && ts - acks[chave] < 2 * 3600_000;
     const classe = classeFala(a.e.nome, a.e.tipo, a.e.frente, a.e.grupoEquipamento);
+    const picoCalc = [prev && prev.picoValor, a.picoValor, a.valor]
+      .filter((v) => v !== null && v !== undefined && Number.isFinite(Number(v)))
+      .reduce((mx, v) => Math.max(mx, Number(v)), -Infinity);
 
     const alerta = {
       chave,
@@ -3412,6 +3622,7 @@
       classe,
       operador: a.e.operador,
       valor: a.valor,
+      picoValor: Number.isFinite(picoCalc) ? picoCalc : (a.valor != null ? a.valor : null),
       fonteVelocidade: a.fonteVelocidade || '',
       limite: a.limite == null ? null : a.limite,
       paradaId: a.paradaId || null,
@@ -4169,10 +4380,35 @@
     }
   }
 
+  function montarFalaJaNormalizada(item) {
+    const ref = item && item.alertaRef;
+    if (!ref) return item ? item.texto : '';
+    const enc = encerradosRecentes.get(ref.chave) || ref;
+    const sit = policy.avaliarSituacaoVivaAlerta(enc, enc.e, agora());
+    const setorFala = item.setor === 'FLOW' ? 'Flow' : 'Coa';
+    const numFalado = String(enc.numero || '').replace(/\d/g, (d) => ['zero', 'um', 'dois', 'três', 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove'][Number(d)] + ' ').trim();
+    const picoParte = sit.picoTxt ? `, pico de ${sit.picoTxt.replace('km/h', 'quilômetros por hora')}` : '';
+    return paraPronunciaNatural(
+      `Atenção ${setorFala}: ocorrência rápida já normalizada em ${enc.classe || 'Veículo'} ${numFalado || enc.numero || ''}${picoParte}, durou ${sit.duracaoTxt}. Registrado no histórico sem necessidade de cobrança imediata.`
+    );
+  }
+
+  function itemFilaJaEncerrou(item) {
+    if (!item || !item.alertaRef || item.alertaRef.simulado || item.alertaRef.fonte === 'teste') return false;
+    if (item.encerradoAntesDaFala || Number(item.alertaRef.encerradoEm) > 0) return true;
+    const k = item.alertaRef.chave;
+    return !!(k && !ativos.has(k) && encerradosRecentes.has(k));
+  }
+
   function descargarFila() {
     if (falando || vozBloqueada || !fila.length) return;
     limparTimersVozWeb();
     const item = fila.shift();
+    if (itemFilaJaEncerrou(item) && !item.jaAdaptouEncerrado) {
+      item.texto = montarFalaJaNormalizada(item);
+      item.narrarComIa = false;
+      item.jaAdaptouEncerrado = true;
+    }
     const texto = paraFoneticaLocucao(item.texto);
 
     // 1) Narração Analítica Inteligente Gemini (analisa o alerta + contexto da frente e fala com raciocínio)
@@ -4185,6 +4421,17 @@
       requisitarLocucaoInteligenteGemini(item, vozG, estiloG, precisaWavGemini)
         .then((respIa) => {
           if (!falando) return;
+          if (itemFilaJaEncerrou(item)) {
+            falando = false;
+            fila.unshift(Object.assign({}, item, {
+              texto: montarFalaJaNormalizada(item),
+              narrarComIa: false,
+              semGemini: true,
+              jaAdaptouEncerrado: true,
+            }));
+            setTimeout(descargarFila, 30);
+            return;
+          }
           const textoRaciocinado = paraPronunciaNatural(respIa.falaInteligente || item.texto);
           ultimaFalaEmitida = { texto: textoRaciocinado, ts: agora(), oficial: item.oficial, emergencia: item.emergencia, ia: true };
           if (precisaWavGemini && respIa.dataUrl) {
@@ -5249,7 +5496,7 @@
         <label class="campo"><span>Sem apontamento (min)</span><input id="cfg-sem-ponto" type="number" min="1" step="1" inputmode="numeric"></label>
         <label class="campo"><span>Repetir o mesmo alerta a cada (min)</span><input id="cfg-cooldown" type="number" min="0" step="1" inputmode="numeric"></label>
         <label class="campo"><span>Máx. de alertas falados por ciclo</span><input id="cfg-maxvoz" type="number" min="1" step="1" inputmode="numeric"></label>
-        <label class="campo"><span>Intervalo de leitura (s)</span><input id="cfg-int" type="number" min="30" step="5" inputmode="numeric"></label>
+        <label class="campo"><span>Intervalo de leitura (s)</span><input id="cfg-int" type="number" min="15" step="5" inputmode="numeric"></label>
         <label class="campo"><span>Leituras p/ confirmar</span><input id="cfg-amostras" type="number" min="1" max="5" step="1" inputmode="numeric"></label>
         <label class="campo"><span>Ignorar sem sinal há (min)</span><input id="cfg-atraso" type="number" min="1" step="1" inputmode="numeric"></label>
         <label class="campo"><span>RPM abaixo disto é ocioso</span><input id="cfg-rpmoci" type="number" min="0" step="10" inputmode="numeric"></label>
@@ -6586,11 +6833,112 @@
   }
 
   function cobrarNoWhatsApp(alerta) {
-    const tr = tratativas[alerta.chave];
-    const msg = policy.textoCobrancaWhatsApp(alerta, ctx.unidade || 'Usina Branco Peres', tr);
+    if (!alerta) return '';
+    const refAtual = encerradosRecentes.get(alerta.chave) || ativos.get(alerta.chave) || alerta;
+    const tr = tratativas[refAtual.chave];
+    const msg = policy.textoCobrancaWhatsApp(refAtual, ctx.unidade || 'Usina Branco Peres', tr);
     const url = 'https://wa.me/?text=' + encodeURIComponent(msg);
-    copiarTextoArea(msg, 'Cobrança COA copiada para colar no grupo.', url);
+    const avisoCopia = Number(refAtual.encerradoEm) > 0
+      ? '⚠️ Alerta já normalizado — registro retroativo (com janela e pico) copiado sem cobrança em curso.'
+      : 'Cobrança COA copiada para colar no grupo.';
+    copiarTextoArea(msg, avisoCopia, url);
     return msg;
+  }
+
+  async function revalidarAlertaAoVivo(alerta) {
+    if (!alerta || !alerta.chave) return { ativoAgora: false, situacao: 'encerrado', alerta };
+    const jaEnc = encerradosRecentes.get(alerta.chave) || (Number(alerta.encerradoEm) > 0 ? alerta : null);
+    if (jaEnc) {
+      const sitEnc = policy.avaliarSituacaoVivaAlerta(jaEnc, jaEnc.e, agora());
+      return { ativoAgora: false, situacao: 'encerrado', detalheSituacao: sitEnc, alerta: jaEnc };
+    }
+    const tsAntes = agora();
+    const ultimaLeitura = Math.max(
+      Number(ultimaSondaAlarmesTs) || 0,
+      Number(estado.fontes && estado.fontes.alarmes && estado.fontes.alarmes.ultimaSucesso) || 0
+    );
+    if (iniciar.escutou && cfg.ativo && ctx.api && ctx.token && tsAntes - ultimaLeitura >= 2500) {
+      try {
+        const [resAlr, resTel] = await Promise.allSettled([
+          cfg.espelharServidor ? chamar(rotaAlarmes()) : Promise.resolve(null),
+          chamar(rotaTelemetria()),
+        ]);
+        if (resTel.status === 'fulfilled' && Array.isArray(resTel.value)) {
+          aplicarTelemetria(resTel.value);
+          avaliarFrota(agora(), 'lotes');
+        }
+        if (cfg.espelharServidor && resAlr.status === 'fulfilled' && Array.isArray(resAlr.value)) {
+          ultimaSondaAlarmesTs = agora();
+          estado.fontes.alarmes = { status: 'ok', ultimaSucesso: agora(), erro: '' };
+          espelharAlarmes(resAlr.value);
+          // Revalidação explícita sob demanda: se o alarme oficial não consta mais no /alarmeOnline, baixa na hora!
+          if (alerta.fonte === 'portal' && ativos.has(alerta.chave)) {
+            const aindaNoPortal = resAlr.value.some((x) =>
+              String(x.cdEquipamento || '') + '|sgpa:' + String(x.cdTpAlarme || 'desconhecido') === alerta.chave &&
+              !alarmeFechado(x.fgOnline)
+            );
+            if (!aindaNoPortal) {
+              fecharOficial(String(alerta.e && alerta.e.id || alerta.chave.split('|')[0]), String(alerta.tipoAlarme || alerta.chave.split('sgpa:')[1] || ''));
+            }
+          }
+        }
+        renderAtivos();
+        renderCabecalho();
+      } catch {
+        /* segue com o estado mais recente consolidado */
+      }
+    }
+    const encAgora = encerradosRecentes.get(alerta.chave);
+    if (encAgora || !ativos.has(alerta.chave)) {
+      const alvoEnc = encAgora || Object.assign({}, alerta, { encerradoEm: agora() });
+      const sitEnc = policy.avaliarSituacaoVivaAlerta(alvoEnc, alvoEnc.e, agora());
+      return { ativoAgora: false, situacao: 'encerrado', detalheSituacao: sitEnc, alerta: alvoEnc };
+    }
+    const atual = ativos.get(alerta.chave) || alerta;
+    const eqVivo = (atual.e && atual.e.id && frota.get(String(atual.e.id))) || atual.e || null;
+    const sit = policy.avaliarSituacaoVivaAlerta(atual, eqVivo, agora());
+    return { ativoAgora: sit.situacao === 'ativo', situacao: sit.situacao, detalheSituacao: sit, alerta: atual };
+  }
+
+  async function cobrarComGuardaAoVivo(alerta, btnEl) {
+    if (!alerta) return '';
+    const txtOriginal = btnEl ? btnEl.textContent : '';
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = '⏳ conferindo…';
+    }
+    try {
+      const check = await revalidarAlertaAoVivo(alerta);
+      const alvo = check.alerta || alerta;
+      const sit = check.detalheSituacao || policy.avaliarSituacaoVivaAlerta(alvo, alvo.e, agora());
+      const tr = tratativas[alvo.chave];
+      const msg = policy.textoCobrancaWhatsApp(alvo, ctx.unidade || 'Usina Branco Peres', tr);
+      const url = 'https://wa.me/?text=' + encodeURIComponent(msg);
+      if (check.situacao === 'encerrado') {
+        const picoInfo = sit.picoTxt ? ` · pico ${sit.picoTxt}` : '';
+        copiarTextoArea(
+          msg,
+          `🛑 ${alvo.classe} ${alvo.numero} JÁ TINHA PARADO (durou ${sit.duracaoTxt}${picoInfo})! Cobrança ao vivo evitada — copiado apenas registro retroativo.`,
+          url
+        );
+        return msg;
+      }
+      if (check.situacao === 'provavel_normalizado') {
+        copiarTextoArea(
+          msg,
+          `⚠️ Atenção antes de cobrar ${alvo.classe} ${alvo.numero}: ${sit.motivo}! Confira antes de acionar no rádio.`,
+          url
+        );
+        return msg;
+      }
+      copiarTextoArea(msg, `✅ Confirmado EM CURSO (${sit.duracaoTxt}) — cobrança COA copiada.`, url);
+      return msg;
+    } finally {
+      if (btnEl && btnEl.isConnected) {
+        btnEl.disabled = false;
+        btnEl.textContent = Number((encerradosRecentes.get(alerta.chave) || alerta).encerradoEm) > 0 ? '📌 registro' : (txtOriginal || '💬 cobrar');
+      }
+    }
   }
 
   function mostrarAvisoComLink(txt, rotuloLink, href) {
@@ -7108,6 +7456,21 @@
     return rascunho;
   }
 
+  function montarFaixaStatusVivo(a, eqVivo, ts) {
+    const sit = policy.avaliarSituacaoVivaAlerta(a, eqVivo, ts);
+    const picoStr = sit.picoTxt ? ` · pico <b>${esc(sit.picoTxt)}</b>` : '';
+    if (sit.situacao === 'encerrado') {
+      return `<div class="a-status-vivo status-encerrado">🟢 <b>JÁ PAROU</b> · durou ${esc(sit.duracaoTxt)}${picoStr} — não cobrar como em curso</div>`;
+    }
+    if (a.aguardandoConfirmacaoBaixa) {
+      return `<div class="a-status-vivo status-atencao">⚠️ <b>CONFIRA ANTES DE COBRAR:</b> ausente na última leitura SGPA (confirmando baixa em 4s)${picoStr}</div>`;
+    }
+    if (sit.situacao === 'provavel_normalizado') {
+      return `<div class="a-status-vivo status-atencao">⚠️ <b>CONFIRA ANTES DE COBRAR:</b> ${esc(sit.motivo)}${picoStr}</div>`;
+    }
+    return `<div class="a-status-vivo status-ativo"><span class="a-vivo-dot" aria-hidden="true"></span><b>EM CURSO AGORA</b> · há ${esc(sit.duracaoTxt)}${picoStr}</div>`;
+  }
+
   function card(a, comAccoes, contexto) {
     const ts = agora();
     const reconhecido = alertaReconhecido(a, ts);
@@ -7115,6 +7478,7 @@
     d.className = 'alerta sev' + a.severidade +
       (a.fonte === 'portal' ? ' oficial' : '') +
       (a.regra === 'emergencia' ? ' emergencia' : '') +
+      (Number(a.encerradoEm) > 0 ? ' ja-encerrado' : '') +
       (contexto === 'central' ? (reconhecido ? ' reconhecido' : ' nao-reconhecido') : '');
     d.dataset.chave = a.chave;
     d.style.setProperty('--cor', a.cor);
@@ -7125,6 +7489,7 @@
     const custoAlertaRs = custoAbertoAlerta(a, ts);
     const reincTurno = contexto === 'central' ? ocorrenciasNoTurnoEquipamento(a.numero, ts) : 0;
     const eqVivo = (a.e && a.e.id && frota.get(String(a.e.id))) || a.e || null;
+    const statusVivoHtml = a.fonte !== 'teste' ? montarFaixaStatusVivo(a, eqVivo, ts) : '';
     const telemetriaHtml = contexto === 'central' ? montarFaixaTelemetria(eqVivo) : '';
     const setor = setorDoAlerta(a);
     const iaHtml = a.iaAnalise && (a.iaAnalise.causaRaiz || a.iaAnalise.acaoImediata || a.iaAnalise.falaInteligente)
@@ -7152,6 +7517,7 @@
         <span class="a-sla ${sla.cls}" data-sla-inicio="${inicioSla}" data-sla-sev="${a.severidade || 1}">${sla.txt}</span>
         <span class="a-hora" title="há ${desde(a.ts)}">${hora(a.ts)}</span>
       </div>
+      ${statusVivoHtml}
       <p class="a-txt">${esc(a.texto)}</p>
       ${telemetriaHtml}
       <p class="a-meta">${esc(a.descricao)}${a.operador ? ' · operador <b>' + esc(a.operador) + '</b>' : ' · <b>sem operador definido</b>'}${a.detalhe ? '<br>' + esc(a.detalhe) : ''}</p>
@@ -7170,7 +7536,8 @@
         <button data-q="ouvir">▶ ouvir</button>
         ${cfg.iaAtiva !== false ? '<button type="button" data-q="ia-voz" title="IA analisa este alerta cruzado com a frente e fala o diagnóstico">🎙️ narrar IA</button>' : ''}
         <button data-q="mapa">📍 ver no mapa</button>
-        <button data-q="whats" title="Copiar cobrança padronizada COA e abrir WhatsApp">💬 cobrar</button>
+        <button data-q="whats" title="Verifica ao vivo se o alerta ainda está ativo antes de copiar a cobrança COA">💬 cobrar</button>
+        ${a.fonte !== 'teste' ? '<button type="button" data-q="revalidar" title="Consultar SGPA agora mesmo para confirmar se o alerta ainda está ativo ou já parou">🔄 conferir</button>' : ''}
         ${cfg.iaAtiva !== false ? '<button data-q="ia" title="Analisar causa-raiz e plano de ação deste alerta com IA">🧠 IA</button>' : ''}
         ${comAccoes ? '<button data-q="snz">🤫 15 min</button>' : ''}
         ${comAccoes && !reconhecido ? '<button data-q="ack">✓ reconhecer</button>' : comAccoes ? '<span class="a-chip verde">🛠️ Em acompanhamento</span>' : ''}
@@ -7192,7 +7559,31 @@
       btnIaVozCard.onclick = () => narrarAlertaSobDemandaIa(a);
     }
     d.querySelector('[data-q="mapa"]').onclick = () => abrirNoMapa(a);
-    d.querySelector('[data-q="whats"]').onclick = () => cobrarNoWhatsApp(a);
+    const btnWhatsCard = d.querySelector('[data-q="whats"]');
+    btnWhatsCard.onclick = () => cobrarComGuardaAoVivo(a, btnWhatsCard);
+    const btnRevalidarCard = d.querySelector('[data-q="revalidar"]');
+    if (btnRevalidarCard) {
+      btnRevalidarCard.onclick = async () => {
+        btnRevalidarCard.disabled = true;
+        btnRevalidarCard.textContent = '⏳ lendo…';
+        try {
+          const check = await revalidarAlertaAoVivo(a);
+          const sit = check.detalheSituacao || {};
+          if (check.situacao === 'encerrado') {
+            mostrarAviso(`🟢 ${a.classe} ${a.numero} JÁ PAROU (durou ${sit.duracaoTxt || 'poucos segundos'}). Movido para Recém-normalizados — não precisa cobrar!`, 'info');
+          } else if (check.situacao === 'provavel_normalizado') {
+            mostrarAviso(`⚠️ ${a.classe} ${a.numero}: ${sit.motivo}. Aguardando baixa final do SGPA.`, 'info');
+          } else {
+            mostrarAviso(`🔴 Confirmado no SGPA: ${a.classe} ${a.numero} AINDA ESTÁ EM CURSO (${sit.duracaoTxt || 'agora'}) — cobrança válida!`, 'info');
+          }
+        } finally {
+          if (btnRevalidarCard.isConnected) {
+            btnRevalidarCard.disabled = false;
+            btnRevalidarCard.textContent = '🔄 conferir';
+          }
+        }
+      };
+    }
     const btnIaCard = d.querySelector('[data-q="ia"]');
     if (btnIaCard) {
       btnIaCard.onclick = () => {
@@ -7365,6 +7756,60 @@
       }
     }
     for (const a of lista) el.ativos.appendChild(card(a, true, 'central'));
+    podarEncerradosRecentes(ts);
+    const listaEncerrados = [...encerradosRecentes.values()]
+      .filter((enc) => correspondeBuscaCentral([
+        enc.numero, enc.classe, setorDoAlerta(enc), enc.e && enc.e.id, enc.e && enc.e.nome,
+        enc.operador, enc.nomeAlarme, enc.tipoAlarme, enc.regra, enc.texto,
+      ]))
+      .sort((x, y) => (Number(y.encerradoEm) || 0) - (Number(x.encerradoEm) || 0));
+    if (listaEncerrados.length) {
+      const boxEnc = document.createElement('section');
+      boxEnc.className = 'recem-encerrados-box';
+      boxEnc.setAttribute('aria-label', 'Alertas recém-normalizados nos últimos 5 minutos');
+      const headEnc = document.createElement('div');
+      headEnc.className = 'recem-encerrados-head';
+      headEnc.innerHTML =
+        `<div><strong>⚡ Recém-normalizados (${listaEncerrados.length})</strong>` +
+        `<span>Já pararam nos últimos 5 min — evidência salva (evite cobrar como ativo)</span></div>` +
+        `<button type="button" class="btn-limpar-encerrados" title="Ocultar lista de recém-normalizados (continuam salvos no Histórico)">Limpar</button>`;
+      headEnc.querySelector('.btn-limpar-encerrados').onclick = () => {
+        encerradosRecentes.clear();
+        renderAtivos();
+      };
+      boxEnc.appendChild(headEnc);
+      for (const enc of listaEncerrados) {
+        const sit = policy.avaliarSituacaoVivaAlerta(enc, enc.e, ts);
+        const setorE = setorDoAlerta(enc);
+        const itemEl = document.createElement('div');
+        itemEl.className = 'alerta-encerrado-card';
+        itemEl.dataset.chaveEncerrada = enc.chave;
+        itemEl.innerHTML =
+          `<div class="enc-top">` +
+            `<span class="a-chip verde">🟢 JÁ PAROU há ${esc(sit.encerradoHaTxt || 'instantes')}</span>` +
+            `<strong class="enc-eq">${esc(enc.classe)} ${esc(enc.numero)}</strong>` +
+            `<span class="a-chip ${setorE === 'FLOW' ? 'setor-flow' : 'setor-coa'}">${setorE === 'FLOW' ? '🚛 FLOW' : '🚜 COA'}</span>` +
+            `<span class="a-chip">${esc(enc.nome)}</span>` +
+            `<span class="a-hora">${hora(enc.inicio || enc.ts)} → ${hora(enc.encerradoEm)} · durou ${esc(sit.duracaoTxt)}${sit.picoTxt ? ' · pico ' + esc(sit.picoTxt) : ''}</span>` +
+          `</div>` +
+          `<p class="enc-txt">${esc(enc.texto)}${enc.operador ? ' · Op. <b>' + esc(enc.operador) + '</b>' : ''}</p>` +
+          `<div class="enc-acoes">` +
+            `<button type="button" data-enc-act="chamado" class="btn-chamado">📋 registrar chamado</button>` +
+            `<button type="button" data-enc-act="whats">📌 copiar registro</button>` +
+            `<button type="button" data-enc-act="mapa">📍 ver no mapa</button>` +
+            `<button type="button" data-enc-act="fechar" class="fim">✕</button>` +
+          `</div>`;
+        itemEl.querySelector('[data-enc-act="chamado"]').onclick = () => abrirChamadoDeAlerta(enc);
+        itemEl.querySelector('[data-enc-act="whats"]').onclick = () => cobrarNoWhatsApp(enc);
+        itemEl.querySelector('[data-enc-act="mapa"]').onclick = () => abrirNoMapa(enc);
+        itemEl.querySelector('[data-enc-act="fechar"]').onclick = () => {
+          encerradosRecentes.delete(enc.chave);
+          renderAtivos();
+        };
+        boxEnc.appendChild(itemEl);
+      }
+      el.ativos.appendChild(boxEnc);
+    }
     el.contAtivos.textContent = String(ativos.size);
     el.contHist.textContent = String(hist.length);
 
@@ -7382,13 +7827,19 @@
       for (const h of resultados.slice(0, 150)) {
         const r = REGRAS[h.regra] || REGRAS.generico;
         const setorH = h.setor || policy.setorControle({ descricao: h.descricao, regra: h.regra }, null);
+        const durHistTxt = h.duracaoSeg ? policy.formatarDuracaoCurta(h.duracaoSeg) : '';
+        const picoHistTxt = h.picoValor != null && (h.regra === 'velocidade' || h.regra === 'rpm')
+          ? (h.regra === 'velocidade' ? `${Math.round(h.picoValor)} km/h` : `${milhar(h.picoValor)} RPM`)
+          : '';
         const d = document.createElement('div');
         d.className = 'alerta menor';
         d.style.setProperty('--cor', r.cor);
         d.innerHTML =
           `<div class="a-top"><span class="a-icone">${r.icone}</span><strong class="a-eq">${esc(h.equipamento)}</strong>` +
           `<span class="a-chip ${setorH === 'FLOW' ? 'setor-flow' : 'setor-coa'}">${setorH === 'FLOW' ? '🚛 FLOW' : '🚜 COA'}</span>` +
-          `<span class="a-chip">${esc(h.nomeAlarme || r.nome)}</span>${h.frenteInferida ? `<span class="a-chip">Frente inferida: ${esc(h.frenteInferida)}</span>` : ''}${h.tratativa ? `<span class="a-chip verde">📝 ${esc(h.tratativa)}</span>` : ''}${h.notificacaoSelecionada === false ? '<span class="a-chip cinza">sem aviso</span>' : ''}<span class="a-hora">${hora(h.ts)}</span></div>` +
+          `<span class="a-chip">${esc(h.nomeAlarme || r.nome)}</span>` +
+          `${durHistTxt ? `<span class="a-chip verde">⏱️ durou ${esc(durHistTxt)}${picoHistTxt ? ' · pico ' + esc(picoHistTxt) : ''}</span>` : ''}` +
+          `${h.frenteInferida ? `<span class="a-chip">Frente inferida: ${esc(h.frenteInferida)}</span>` : ''}${h.tratativa ? `<span class="a-chip verde">📝 ${esc(h.tratativa)}</span>` : ''}${h.notificacaoSelecionada === false ? '<span class="a-chip cinza">sem aviso</span>' : ''}<span class="a-hora">${hora(h.ts)}${h.encerradoEm ? ' → ' + hora(h.encerradoEm) : ''}</span></div>` +
           `<p class="a-txt">${esc(h.texto)}</p>` +
           `<p class="a-meta">${esc(h.descricao || '')}${h.operador ? ' · ' + esc(h.operador) : ''} · fonte ${esc(h.fonte)}</p>` +
           `<div class="a-acoes a-acoes-hist"><button type="button" data-q="chamado" class="btn-chamado">📋 registrar chamado</button></div>`;
@@ -8909,7 +9360,7 @@
       (geminiDisponivel() ? `Voz Gemini Brasil pronta (${cfg.vozGemini || 'Kore'}). ` : '') +
       (ponteNativa() ? 'Voz local: motor Android. ' : '') +
       (sintetizador() ? '' : 'Este navegador não expõe voz local: o alerta sai com som e pop-up. ') +
-      'Limite do portal: 10 requisições/min — mantenha o intervalo em 30 s ou mais.';
+      'Radar rápido ativo: intervalo recomendado entre 15 s e 20 s (dentro do limite seguro de 10 req/min do SGPA).';
   }
 
   function lerConfig() {
@@ -8985,7 +9436,7 @@
       microParadasSomaMin: Math.max(5, n('cfg-picadinho-soma', 16)),
       cooldownMin: n('cfg-cooldown', 10),
       maxPorCiclo: n('cfg-maxvoz', 4),
-      intervaloSeg: n('cfg-int', 45),
+      intervaloSeg: n('cfg-int', 20),
       amostras: n('cfg-amostras', 1),
       maxAtrasoMin: n('cfg-atraso', 20),
       rpmOcioso: n('cfg-rpmoci', 900),
@@ -9108,6 +9559,9 @@
         if (m) id = m[1];
       }
       if (!id) return;
+      if (/alarm/i.test(t) && iniciar.escutou && timer !== null && cfg.ativo) {
+        sondaRapidaAlarmesOficiais();
+      }
       if (/event-|online|command|alarm|select|click/i.test(t) || t === 'props') {
         const novaSelecao = !ctx.selecao.has(id);
         ctx.selecao.add(id);
@@ -9172,7 +9626,7 @@
     }
     sincronizarSentinelaCompleta();
     if (!cfg.ativo && el.toasts) el.toasts.innerHTML = '';
-    if (cfg.intervaloSeg < 30) cfg.intervaloSeg = 30;
+    if (cfg.intervaloSeg < 15) cfg.intervaloSeg = 15;
     if (cfg.amostras < 1) cfg.amostras = 1;
     salvar(KEY_CFG, cfg);
     if (JSON.stringify(preferenciasPush()) !== pushAntes) agendarSyncPush();
@@ -9226,14 +9680,25 @@
       }
       setInterval(tique, 1000);
       setInterval(() => {
-        // Watchdog mais rápido (75s) para reconectar stream travado sem perder janelas de alerta.
-        if (cfg.usarStream && cfg.ativo && worker && estado.stream === 'ao vivo' && ultimoSinalStream && agora() - ultimoSinalStream > 75000) {
-          estado.proximoErro = 'stream sem atividade há mais de 75s; reconectando automaticamente';
+        // Watchdog ágil (45s) para reconectar stream travado e ler o portal sem perder janelas curtas.
+        if (cfg.usarStream && cfg.ativo && worker && estado.stream === 'ao vivo' && ultimoSinalStream && agora() - ultimoSinalStream > 45000) {
+          estado.proximoErro = 'stream sem atividade há mais de 45s; reconectando automaticamente';
           fecharStream();
           renderCabecalho();
-          agendarReconexaoStream();
+          agendarReconexaoStream(1500);
+          cicloImediato();
         }
-      }, 15000);
+      }, 10000);
+      window.addEventListener('online', () => {
+        if (!cfg.ativo || timer === null) return;
+        estado.backoff = 0;
+        if (cfg.usarStream && estado.stream !== 'ao vivo') abrirStream();
+        cicloImediato();
+      });
+      window.addEventListener('focus', () => {
+        if (!cfg.ativo || timer === null) return;
+        if (agora() - (estado.ultimoCiclo || 0) > 6000) cicloImediato();
+      });
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') {
           escondidoEm = agora();
@@ -9244,7 +9709,8 @@
           escolherVoz();
           sincronizarWakeLock();
           sincronizarAudioSentinela();
-          if (agora() - (estado.ultimoCiclo || 0) > cfg.intervaloSeg * 1000 + 5000) cicloImediato();
+          if (cfg.usarStream && estado.stream !== 'ao vivo') abrirStream();
+          if (agora() - (estado.ultimoCiclo || 0) > 6000) cicloImediato();
           if (escondidoEm && agora() - escondidoEm > 20000) agendarResumoAbertura(4000);
         }
       });
@@ -9267,6 +9733,7 @@
     proximo = agora() + 800;
     setTimeout(() => {
       if (!correndo) ciclo();
+      else cicloPendenteImediato = true;
     }, 300);
   }
 
@@ -9372,6 +9839,8 @@
     ouvirComandoVoz,
     registrarTratativa,
     cobrarNoWhatsApp,
+    cobrarComGuardaAoVivo,
+    revalidarAlertaAoVivo,
     abrirChamadoDeAlerta,
     abrirSistemaChamados,
     fecharSistemaChamados,
@@ -9388,6 +9857,7 @@
     estado: () => estado,
     frota: () => [...frota.values()],
     ativos: () => [...ativos.values()],
+    encerradosRecentes: () => [...encerradosRecentes.values()],
     historico: () => hist,
     REGRAS,
   };

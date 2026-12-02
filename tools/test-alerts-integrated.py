@@ -37,7 +37,8 @@ hooks = """
       prazoRequisicaoMs = 15000; auditPausaAte = 0; auditEnviando = false;
       auditStorageError = ''; auditRemoteError = '';
       ultimaComunicacaoSgpa = 0; quedaSgpaAtiva = false; ultimoAvisoQuedaSgpa = 0;
-      frota.clear(); estados.clear(); ativos.clear(); hist = []; filaAudit.length = 0;
+      frota.clear(); estados.clear(); ativos.clear(); encerradosRecentes.clear(); hist = []; filaAudit.length = 0;
+      cicloPendenteImediato = false; ultimaSondaAlarmesTs = 0;
       gestaoUltimoDisparo.clear();
       paradaAtual.clear();
       microParadasMapa.clear();
@@ -2182,9 +2183,150 @@ with sync_playwright() as pw:
     }""")
     print('OK: v6.5.0 Presets COA/FLOW, Exportar/Importar (.json + BPPRESET1:) sem vazar segredos, Desfazer 1-clique e Narrador Analítico Gemini em Tempo Real validados')
 
+    # =========================================================================
+    # v6.7.0: Zero Ponto Cego + Guarda Anti-Cobrança em Vão + Recém-Normalizados
+    # =========================================================================
+    page.evaluate("""async () => {
+      __test.reset();
+      MonitoramentoAlertas.configurar({
+        ativo: true,
+        popup: true,
+        voz: false,
+        iaAtiva: false,
+        setorMonitorado: 'todos',
+        frentes: [],
+        gruposEquipamento: [],
+      });
+      MonitoramentoAlertas.abrirPainel('ativos');
+
+      // 1) Disparo de velocidade com pico 96 km/h que depois oscila para 74 km/h
+      __test.espelharAlarmes([
+        { cdEquipamento: 'V67-01', cdId: 'OC-96', cdTpAlarme: 5, descTpAlarme: 'VELOCIDADE', descEquipamento: '0083 - Caminhão Canavieiro', descFrente: 'Frente 1', vlAlarme: 96, fgOnline: true },
+      ]);
+      __test.espelharAlarmes([
+        { cdEquipamento: 'V67-01', cdId: 'OC-96', cdTpAlarme: 5, descTpAlarme: 'VELOCIDADE', descEquipamento: '0083 - Caminhão Canavieiro', descFrente: 'Frente 1', vlAlarme: 74, fgOnline: true },
+      ]);
+      let vivo = MonitoramentoAlertas.ativos().find(a => a.numero === '0083');
+      if (!vivo || vivo.picoValor !== 96) {
+        throw new Error('Deveria preservar picoValor=96 mesmo após queda para 74: ' + JSON.stringify(vivo));
+      }
+      let faixaVivo = document.querySelector('#lista-ativos .alerta .a-status-vivo.status-ativo');
+      if (!faixaVivo || !faixaVivo.textContent.includes('EM CURSO AGORA') || !faixaVivo.textContent.includes('96 km/h')) {
+        throw new Error('Faixa ao vivo não exibiu EM CURSO AGORA com pico 96 km/h');
+      }
+
+      // 2) Primeira ausência no snapshot marca aguardandoConfirmacaoBaixa e alerta visual amarelo
+      __test.espelharAlarmes([]);
+      vivo = MonitoramentoAlertas.ativos().find(a => a.numero === '0083');
+      if (!vivo || !vivo.aguardandoConfirmacaoBaixa) {
+        throw new Error('Primeira ausência no SGPA deveria sinalizar aguardandoConfirmacaoBaixa=true');
+      }
+      let faixaAtencao = document.querySelector('#lista-ativos .alerta .a-status-vivo.status-atencao');
+      if (!faixaAtencao || !faixaAtencao.textContent.includes('CONFIRA ANTES DE COBRAR')) {
+        throw new Error('Card deveria avisar CONFIRA ANTES DE COBRAR na 1ª ausência');
+      }
+
+      // 3) Baixa imediata pelo stream (fgOnline: false): sai de ativos, atualiza toast e vai para Recém-normalizados
+      __test.processarQuadros([
+        { type: 'alarme', cdEquipamento: 'V67-01', cdTpAlarme: 5, descAlarme: 'VELOCIDADE', fgOnline: false },
+      ]);
+      if (MonitoramentoAlertas.ativos().length !== 0) {
+        throw new Error('Alerta deveria ter saído de ativos imediatamente ao receber fgOnline=false no stream');
+      }
+      const encs = MonitoramentoAlertas.encerradosRecentes();
+      if (encs.length !== 1 || encs[0].numero !== '0083' || encs[0].picoValor !== 96 || !(encs[0].duracaoSeg >= 1)) {
+        throw new Error('Alerta encerrado deveria estar em encerradosRecentes com pico=96 e duração: ' + JSON.stringify(encs));
+      }
+      if (document.querySelectorAll('#lista-ativos .alerta').length !== 0) {
+        throw new Error('#lista-ativos não deve manter elementos .alerta após encerramento');
+      }
+      const cardEnc = document.querySelector('#lista-ativos .recem-encerrados-box .alerta-encerrado-card');
+      if (!cardEnc || !cardEnc.textContent.includes('JÁ PAROU') || !cardEnc.textContent.includes('96 km/h')) {
+        throw new Error('Bandeja Recém-normalizados não exibiu evidência de encerramento e pico');
+      }
+      const toastEnc = document.querySelector('#toasts .toast.ja-encerrado');
+      if (!toastEnc || !toastEnc.textContent.includes('JÁ PAROU AGORA')) {
+        throw new Error('Toast flutuante aberto deveria ter mudado imediatamente para JÁ PAROU AGORA');
+      }
+      const txtGuarda = await MonitoramentoAlertas.cobrarComGuardaAoVivo(vivo);
+      if (!txtGuarda.includes('JÁ NORMALIZADO') || txtGuarda.includes('Favor verificar e retornar')) {
+        throw new Error('cobrarComGuardaAoVivo deveria gerar registro retroativo em vez de cobrança em vão: ' + txtGuarda);
+      }
+
+      // 4) Contraste WCAG >= 4.5 na bandeja de recém-normalizados nos temas principais
+      const parseRgb = (s) => {
+        const m = String(s || '').match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)/);
+        return m ? [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])] : [0, 0, 0, 1];
+      };
+      const lum = ([r, g, b]) => {
+        const c = [r, g, b].map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+      };
+      const ratio = (fg, bg) => {
+        const l1 = lum(fg), l2 = lum(bg);
+        return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+      };
+      for (const tema of ['vidro', 'claro', 'studio-escuro', 'studio-claro']) {
+        MonitoramentoAlertas.aplicarTema(tema);
+        const boxBg = parseRgb(getComputedStyle(document.querySelector('.recem-encerrados-box')).backgroundColor);
+        const headFg = parseRgb(getComputedStyle(document.querySelector('.recem-encerrados-head strong')).color);
+        const cardBg = parseRgb(getComputedStyle(document.querySelector('.alerta-encerrado-card')).backgroundColor);
+        const txtFg = parseRgb(getComputedStyle(document.querySelector('.alerta-encerrado-card .enc-txt')).color);
+        if (ratio(headFg, boxBg) < 4.5 || ratio(txtFg, cardBg) < 4.5) {
+          throw new Error('Contraste insuficiente em Recém-normalizados no tema ' + tema);
+        }
+      }
+      MonitoramentoAlertas.aplicarTema('vidro');
+
+      // 5) Fila de voz anti-atraso: se o 2º alerta encerra enquanto o 1º ainda fala, adapta a locução
+      __test.reset();
+      window.__nativePitchSpoken.length = 0;
+      const autoDoneAntigo = window.__nativeAutoFinishSpeech;
+      let concluirFalaPendente = null;
+      const speakOriginal = window.AndroidTTS.speak;
+      window.AndroidTTS.speak = (text, rate, pitch) => {
+        window.__nativePitchSpoken.push({ text: String(text), rate, pitch });
+        concluirFalaPendente = () => window.__MonitoramentoBP_TTSDone && window.__MonitoramentoBP_TTSDone();
+      };
+      try {
+        MonitoramentoAlertas.configurar({
+          ativo: true,
+          voz: true,
+          motorVoz: 'sistema',
+          vozURI: 'android:Android PT-BR A',
+          iaAtiva: false,
+          setorMonitorado: 'todos',
+          frentes: [],
+          gruposEquipamento: [],
+        });
+        __test.espelharAlarmes([
+          { cdEquipamento: 'VZ-01', cdId: 'VZ-A', cdTpAlarme: 5, descTpAlarme: 'VELOCIDADE', descEquipamento: '0081 - Caminhão', descFrente: 'Frente 1', vlAlarme: 82, fgOnline: true },
+          { cdEquipamento: 'VZ-02', cdId: 'VZ-B', cdTpAlarme: 5, descTpAlarme: 'VELOCIDADE', descEquipamento: '0082 - Caminhão', descFrente: 'Frente 1', vlAlarme: 91, fgOnline: true },
+        ]);
+        // VZ-01 está falando agora; VZ-02 está aguardando na fila e encerra antes da sua vez!
+        __test.processarQuadros([
+          { type: 'alarme', cdEquipamento: 'VZ-02', cdTpAlarme: 5, descAlarme: 'VELOCIDADE', fgOnline: false },
+        ]);
+        if (concluirFalaPendente) concluirFalaPendente();
+        await new Promise(r => setTimeout(r, 150));
+        if (concluirFalaPendente) concluirFalaPendente();
+        const segundaFala = window.__nativePitchSpoken[1] ? window.__nativePitchSpoken[1].text : '';
+        if (!segundaFala.includes('já normalizada') || segundaFala.includes('Verificar.')) {
+          throw new Error('2ª fala deveria informar ocorrência rápida já normalizada em vez de cobrar ativo: ' + JSON.stringify(window.__nativePitchSpoken));
+        }
+      } finally {
+        window.AndroidTTS.speak = speakOriginal;
+        window.__nativeAutoFinishSpeech = autoDoneAntigo;
+        MonitoramentoAlertas.pararVoz();
+        MonitoramentoAlertas.configurar({ voz: false });
+      }
+    }""")
+    print('OK: v6.7.0 Radar 20s, Pico Preservado, Baixa Imediata, Bandeja Recém-Normalizados, Guarda Anti-Cobrança em Vão e Fila de Voz Anti-Atraso validados')
+
     assert not errors, errors
     assert not any(m=='POST' for m,u in requests), 'Teste tentou POST'
     assert not any('sgpa-solinftec' in u or 'supabase' in u or 'netlify' in u for m,u in requests), 'Teste tentou rede produção'
     print('OK: zero erros JavaScript, nenhuma rede ou escrita de produção')
     browser.close()
-    print(f'Testes integrados passaram: {len(result)+24} grupos de verificações.')
+    print(f'Testes integrados passaram: {len(result)+25} grupos de verificações.')
+

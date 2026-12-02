@@ -618,4 +618,44 @@ assert.match(narrLocal.falaInteligente, /^Atenção côa:/);
 assert.match(narrLocal.falaInteligente, /32275/);
 assert.match(narrLocal.acaoImediata, /flôu/i);
 
-console.log('test-alerts-policy: contrato integrado e inteligência COA v3.0 + v4.0 + v5.0 + v5.1 + v5.2 + v6.0 + v6.1 + v6.2 + v6.4 + v6.5 passaram.');
+// v6.7.0: Guarda anti-cobrança em vão (situação viva + pico + registro retroativo)
+const tsRef = 1_765_000_000_000;
+const alertaVelAtivo = {
+  regra: 'velocidade',
+  nome: 'Velocidade',
+  classe: 'Caminhão',
+  numero: '0083',
+  operador: 'CARLOS',
+  texto: 'velocidade de 78 km/h',
+  valor: 78,
+  picoValor: 94,
+  inicio: tsRef - 18_000,
+  ts: tsRef - 10_000,
+  e: { id: '0083', frente: 'Frente 1', operacao: 'Transporte de Cana' },
+};
+const sitVivo = policy.avaliarSituacaoVivaAlerta(alertaVelAtivo, { velocidade: 81, velocidadeTs: tsRef - 1000 }, tsRef);
+assert.equal(sitVivo.situacao, 'ativo');
+assert.equal(sitVivo.duracaoTxt, '18s');
+assert.equal(sitVivo.picoTxt, '94 km/h');
+const whatsVivo = policy.textoCobrancaWhatsApp(alertaVelAtivo, 'Branco Peres');
+assert.match(whatsVivo, /🚩 \[COA Branco Peres\]/);
+assert.match(whatsVivo, /pico registrado: 94 km\/h/);
+
+const sitDesacelerou = policy.avaliarSituacaoVivaAlerta(alertaVelAtivo, { velocidade: 32, velocidadeTs: tsRef - 1000 }, tsRef);
+assert.equal(sitDesacelerou.situacao, 'provavel_normalizado');
+assert.match(sitDesacelerou.motivo, /32 km\/h/);
+
+const alertaVelEncerrado = Object.assign({}, alertaVelAtivo, {
+  encerradoEm: tsRef - 4000,
+  duracaoSeg: 14,
+});
+const sitEnc = policy.avaliarSituacaoVivaAlerta(alertaVelEncerrado, alertaVelAtivo.e, tsRef);
+assert.equal(sitEnc.situacao, 'encerrado');
+assert.equal(sitEnc.duracaoTxt, '14s');
+const whatsEnc = policy.textoCobrancaWhatsApp(alertaVelEncerrado, 'Branco Peres');
+assert.match(whatsEnc, /📌 \[REGISTRO COA — JÁ NORMALIZADO/);
+assert.match(whatsEnc, /durou 14s · pico 94 km\/h/);
+assert.doesNotMatch(whatsEnc, /Favor verificar e retornar no rádio/);
+
+console.log('test-alerts-policy: contrato integrado e inteligência COA v3.0 + v4.0 + v5.0 + v5.1 + v5.2 + v6.0 + v6.1 + v6.2 + v6.4 + v6.5 + v6.7 passaram.');
+

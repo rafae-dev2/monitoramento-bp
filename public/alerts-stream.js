@@ -97,8 +97,36 @@ async function abrir(msg) {
   }
 }
 
+function extrairQuadrosJson(raiz) {
+  const saida = [];
+  const visitar = (item) => {
+    if (!item || typeof item !== 'object') return;
+    if (Array.isArray(item)) {
+      for (const sub of item) visitar(sub);
+      return;
+    }
+    const idEq = item.cdEquipamento != null && item.cdEquipamento !== ''
+      ? item.cdEquipamento
+      : (item.idEquipamento != null && item.idEquipamento !== '' ? item.idEquipamento : null);
+    if (idEq !== null) {
+      const normalizado = item.cdEquipamento != null ? item : Object.assign({ cdEquipamento: idEq }, item);
+      if (!normalizado.type && (normalizado.cdTpAlarme !== undefined || normalizado.descAlarme !== undefined || normalizado.descTpAlarme !== undefined)) {
+        normalizado.type = 'alarme';
+      }
+      saida.push(normalizado);
+      return;
+    }
+    for (const chave of ['alarme', 'alarmes', 'monitoramento', 'payload', 'data', 'itens', 'items']) {
+      if (item[chave] && typeof item[chave] === 'object') visitar(item[chave]);
+    }
+  };
+  visitar(raiz);
+  return saida;
+}
+
 function processar(texto) {
   let invalidas = 0;
+  let temAlarmeUrgente = false;
   for (const linha of texto.split('\n')) {
     const t = linha.trim();
     if (!t) continue;
@@ -112,11 +140,17 @@ function processar(texto) {
       invalidas++;
       continue;
     }
-    if (obj && obj.cdEquipamento) caixa.push(obj);
-    if (Array.isArray(obj)) for (const x of obj) if (x && x.cdEquipamento) caixa.push(x);
+    const extraidos = extrairQuadrosJson(obj);
+    for (const q of extraidos) {
+      caixa.push(q);
+      if (q.type === 'alarme' || q.cdTpAlarme !== undefined || q.descAlarme !== undefined) {
+        temAlarmeUrgente = true;
+      }
+    }
   }
   if (invalidas) self.postMessage({ type: 'aviso', mensagem: `${invalidas} linha(s) NDJSON inválida(s) recebida(s); confira a conexão com o portal.` });
-  escoar();
+  // Quadros de alarme sobem imediatamente (0ms) para nunca perder picos rápidos nem atrasar baixas.
+  escoar(temAlarmeUrgente);
 }
 
 function escoar(imediato = false) {
@@ -136,7 +170,7 @@ function escoar(imediato = false) {
     const itens = caixa;
     caixa = [];
     self.postMessage({ type: 'quadros', itens });
-  }, 150);
+  }, 90);
 }
 
 function finalizarBuffer() {

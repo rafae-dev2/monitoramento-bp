@@ -6425,7 +6425,371 @@ html[data-acabamento='studio-claro'] .preset-dropzone span {
   color: #5c4f43;
 }
 
+/* ==========================================================================
+   v6.7.0 — Guarda Anti-Cobrança em Vão + Evidência de Recém-Normalizados
+   ========================================================================== */
 
+.a-status-vivo {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid rgba(248, 113, 113, 0.5);
+  background: rgba(69, 14, 22, 0.94);
+  color: #ffe4e6;
+}
 
+.a-status-vivo b {
+  font-weight: 800;
+  color: #ffffff;
+}
 
+.a-status-vivo.status-ativo {
+  border-color: rgba(248, 113, 113, 0.55);
+  background: rgba(69, 14, 22, 0.94);
+  color: #ffe4e6;
+}
+
+.a-status-vivo.status-atencao {
+  border-color: rgba(251, 191, 36, 0.58);
+  background: rgba(69, 34, 6, 0.94);
+  color: #fef3c7;
+}
+
+.a-status-vivo.status-encerrado {
+  border-color: rgba(52, 211, 153, 0.58);
+  background: rgba(6, 54, 41, 0.94);
+  color: #d1fae5;
+}
+
+.a-vivo-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #fb7185;
+  box-shadow: 0 0 0 0 rgba(251, 113, 133, 0.65);
+  flex: 0 0 auto;
+  animation: pulsoVivoAlerta 1.7s infinite;
+}
+
+@keyframes pulsoVivoAlerta {
+  0% {
+    box-shadow: 0 0 0 0 rgba(251, 113, 133, 0.65);
+  }
+  70% {
+    box-shadow: 0 0 0 6px rgba(251, 113, 133, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(251, 113, 133, 0);
+  }
+}
+
+.toast.ja-encerrado,
+.alerta.ja-encerrado {
+  border-left-color: #10b981 !important;
+  border-color: rgba(52, 211, 153, 0.45);
+}
+
+.recem-encerrados-box {
+  margin-top: 10px;
+  padding: 10px 11px;
+  border-radius: 14px;
+  background: rgba(7, 26, 22, 0.94);
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.recem-encerrados-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.recem-encerrados-head strong {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #ecfdf5;
+}
+
+.recem-encerrados-head span {
+  display: block;
+  font-size: 11px;
+  color: #a7f3d0;
+}
+
+.btn-limpar-encerrados {
+  background: rgba(15, 41, 35, 0.96);
+  color: #ecfdf5;
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-limpar-encerrados:hover {
+  background: rgba(20, 62, 52, 0.98);
+}
+
+.alerta-encerrado-card {
+  background: rgba(12, 24, 34, 0.95);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-left: 4px solid #10b981;
+  border-radius: 12px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.enc-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.enc-eq {
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.enc-txt {
+  margin: 0;
+  color: #e2e8f0;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.enc-txt b {
+  color: #ffffff;
+}
+
+.enc-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.enc-acoes button {
+  background: rgba(23, 35, 51, 0.96);
+  color: #f1f5f9;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 8px;
+  padding: 5px 9px;
+  min-height: 30px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.enc-acoes button.btn-chamado {
+  background: rgba(6, 78, 59, 0.94);
+  border-color: rgba(52, 211, 153, 0.5);
+  color: #ecfdf5;
+}
+
+.enc-acoes button.fim {
+  margin-left: auto;
+  padding-inline: 10px;
+}
+
+/* Studio Escuro */
+html[data-acabamento='studio-escuro'] .recem-encerrados-box {
+  background: rgba(13, 27, 24, 0.95);
+  border-color: rgba(52, 191, 169, 0.4);
+}
+
+html[data-acabamento='studio-escuro'] .alerta-encerrado-card {
+  background: #181a1f;
+  border-color: rgba(255, 255, 255, 0.12);
+  border-left-color: #34bfa9;
+}
+
+html[data-acabamento='studio-escuro'] .alerta-encerrado-card .a-hora {
+  color: #cbd5e1;
+}
+
+/* Tema Claro */
+html[data-acabamento='claro'] .a-status-vivo.status-ativo {
+  background: #fee2e2;
+  border-color: #ef4444;
+  color: #7f1d1d;
+}
+
+html[data-acabamento='claro'] .a-status-vivo.status-ativo b {
+  color: #7f1d1d;
+}
+
+html[data-acabamento='claro'] .a-status-vivo.status-ativo .a-vivo-dot {
+  background: #dc2626;
+}
+
+html[data-acabamento='claro'] .a-status-vivo.status-atencao {
+  background: #fef3c7;
+  border-color: #d97706;
+  color: #78350f;
+}
+
+html[data-acabamento='claro'] .a-status-vivo.status-atencao b {
+  color: #78350f;
+}
+
+html[data-acabamento='claro'] .a-status-vivo.status-encerrado {
+  background: #d1fae5;
+  border-color: #059669;
+  color: #064e3b;
+}
+
+html[data-acabamento='claro'] .a-status-vivo.status-encerrado b {
+  color: #064e3b;
+}
+
+html[data-acabamento='claro'] .recem-encerrados-box {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+}
+
+html[data-acabamento='claro'] .recem-encerrados-head strong {
+  color: #064e3b;
+}
+
+html[data-acabamento='claro'] .recem-encerrados-head span {
+  color: #065f46;
+}
+
+html[data-acabamento='claro'] .btn-limpar-encerrados {
+  background: #ffffff;
+  color: #064e3b;
+  border-color: #34d399;
+}
+
+html[data-acabamento='claro'] .alerta-encerrado-card {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  border-left-color: #059669;
+}
+
+html[data-acabamento='claro'] .enc-eq {
+  color: #0f172a;
+}
+
+html[data-acabamento='claro'] .enc-txt,
+html[data-acabamento='claro'] .enc-txt b {
+  color: #1e293b;
+}
+
+html[data-acabamento='claro'] .alerta-encerrado-card .a-hora {
+  color: #475569;
+}
+
+html[data-acabamento='claro'] .enc-acoes button {
+  background: #f8fafc;
+  color: #0f172a;
+  border-color: #cbd5e1;
+}
+
+html[data-acabamento='claro'] .enc-acoes button.btn-chamado {
+  background: #d1fae5;
+  color: #064e3b;
+  border-color: #34d399;
+}
+
+/* Studio Claro */
+html[data-acabamento='studio-claro'] .a-status-vivo.status-ativo {
+  background: #fde8e8;
+  border-color: #d9383a;
+  color: #6e1416;
+}
+
+html[data-acabamento='studio-claro'] .a-status-vivo.status-ativo b {
+  color: #540d0f;
+}
+
+html[data-acabamento='studio-claro'] .a-status-vivo.status-ativo .a-vivo-dot {
+  background: #d9383a;
+}
+
+html[data-acabamento='studio-claro'] .a-status-vivo.status-atencao {
+  background: #fef1da;
+  border-color: #d9820b;
+  color: #6b3603;
+}
+
+html[data-acabamento='studio-claro'] .a-status-vivo.status-atencao b {
+  color: #542800;
+}
+
+html[data-acabamento='studio-claro'] .a-status-vivo.status-encerrado {
+  background: #d8f3ea;
+  border-color: #147a68;
+  color: #084c3d;
+}
+
+html[data-acabamento='studio-claro'] .a-status-vivo.status-encerrado b {
+  color: #05382c;
+}
+
+html[data-acabamento='studio-claro'] .recem-encerrados-box {
+  background: #e6f5ef;
+  border-color: rgba(20, 122, 104, 0.38);
+}
+
+html[data-acabamento='studio-claro'] .recem-encerrados-head strong {
+  color: #084c3d;
+}
+
+html[data-acabamento='studio-claro'] .recem-encerrados-head span {
+  color: #115e4e;
+}
+
+html[data-acabamento='studio-claro'] .btn-limpar-encerrados {
+  background: #fffdf9;
+  color: #084c3d;
+  border-color: rgba(20, 122, 104, 0.42);
+}
+
+html[data-acabamento='studio-claro'] .alerta-encerrado-card {
+  background: #fffdf9;
+  border-color: rgba(42, 34, 27, 0.16);
+  border-left-color: #147a68;
+}
+
+html[data-acabamento='studio-claro'] .enc-eq {
+  color: #1f1914;
+}
+
+html[data-acabamento='studio-claro'] .enc-txt,
+html[data-acabamento='studio-claro'] .enc-txt b {
+  color: #3b3128;
+}
+
+html[data-acabamento='studio-claro'] .alerta-encerrado-card .a-hora {
+  color: #5c4f43;
+}
+
+html[data-acabamento='studio-claro'] .enc-acoes button {
+  background: #f5efe6;
+  color: #1f1914;
+  border-color: rgba(42, 34, 27, 0.18);
+}
+
+html[data-acabamento='studio-claro'] .enc-acoes button.btn-chamado {
+  background: #d8f3ea;
+  color: #084c3d;
+  border-color: rgba(20, 122, 104, 0.42);
+}
 

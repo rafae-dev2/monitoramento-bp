@@ -1125,6 +1125,134 @@
     return { frentes: frentes, sugestoesBalanceamento: sugestoesBalanceamento, frotasMudas: frotasMudas, totais: totais };
   }
 
+  function formatarDuracaoCurta(seg) {
+    var s = Math.max(1, Math.round(Number(seg) || 0));
+    if (s < 60) return s + 's';
+    var m = Math.floor(s / 60);
+    var r = s % 60;
+    if (m < 60) return r > 0 ? (m + 'm' + String(r).padStart(2, '0') + 's') : (m + 'min');
+    var h = Math.floor(m / 60);
+    var mr = m % 60;
+    return h + 'h' + (mr > 0 ? String(mr).padStart(2, '0') + 'm' : '');
+  }
+
+  function formatarPicoUnidade(regra, valor) {
+    var v = Number(valor);
+    if (!Number.isFinite(v)) return '';
+    if (regra === 'velocidade') return Math.round(v) + ' km/h';
+    if (regra === 'rpm') return Math.round(v).toLocaleString('pt-BR') + ' RPM';
+    return Math.round(v) + ' min';
+  }
+
+  function avaliarSituacaoVivaAlerta(alerta, eqVivo, agoraMs) {
+    if (!alerta || typeof alerta !== 'object') {
+      return { situacao: 'ativo', motivo: '', duracaoSeg: 0, duracaoTxt: '0s', picoTxt: '' };
+    }
+    var tsAgora = Number(agoraMs) > 0 ? Number(agoraMs) : Date.now();
+    var inicio = Number(alerta.inicio) > 0 ? Number(alerta.inicio) : (Number(alerta.ts) > 0 ? Number(alerta.ts) : tsAgora);
+    var picoNum = Number.isFinite(Number(alerta.picoValor)) ? Number(alerta.picoValor) : Number(alerta.valor);
+    var picoTxt = Number.isFinite(picoNum) && (alerta.regra === 'velocidade' || alerta.regra === 'rpm')
+      ? formatarPicoUnidade(alerta.regra, picoNum)
+      : '';
+
+    if (Number(alerta.encerradoEm) > 0) {
+      var fim = Number(alerta.encerradoEm);
+      var durEnc = Number(alerta.duracaoSeg) > 0
+        ? Number(alerta.duracaoSeg)
+        : Math.max(1, Math.round(Math.max(1000, fim - inicio) / 1000));
+      var haSeg = Math.max(0, Math.round((tsAgora - fim) / 1000));
+      return {
+        situacao: 'encerrado',
+        motivo: alerta.motivoEncerramento || 'alerta já encerrado no SGPA',
+        duracaoSeg: durEnc,
+        duracaoTxt: formatarDuracaoCurta(durEnc),
+        encerradoHaSeg: haSeg,
+        encerradoHaTxt: formatarDuracaoCurta(Math.max(1, haSeg)),
+        picoTxt: picoTxt
+      };
+    }
+
+    var durAberta = Math.max(1, Math.round(Math.max(1000, tsAgora - inicio) / 1000));
+    var e = eqVivo && typeof eqVivo === 'object' ? eqVivo : (alerta.e || null);
+    if (e && typeof e === 'object') {
+      var tsDisparo = Number(alerta.ts) || inicio;
+      var velAtual = Number.isFinite(Number(e.velocidade)) && e.velocidade !== null ? Number(e.velocidade) : null;
+      var velTs = Number(e.velocidadeTs) || Number(e.tsEquipamento) || 0;
+      if (alerta.regra === 'velocidade' && velAtual !== null && velTs > tsDisparo + 2000) {
+        var refPico = Number.isFinite(picoNum) && picoNum > 0 ? picoNum : 60;
+        if (velAtual <= Math.min(45, refPico - 15)) {
+          return {
+            situacao: 'provavel_normalizado',
+            motivo: 'telemetria já reduziu para ' + Math.round(velAtual) + ' km/h',
+            duracaoSeg: durAberta,
+            duracaoTxt: formatarDuracaoCurta(durAberta),
+            picoTxt: picoTxt
+          };
+        }
+      }
+      if ((alerta.regra === 'ocioso' || alerta.regra === 'ociosoSemApontamento') && Number(e.vistoEm) > tsDisparo + 2000) {
+        if (e.motor === false || (Number.isFinite(Number(e.rpm)) && Number(e.rpm) === 0)) {
+          return {
+            situacao: 'provavel_normalizado',
+            motivo: 'motor já desligado na telemetria',
+            duracaoSeg: durAberta,
+            duracaoTxt: formatarDuracaoCurta(durAberta),
+            picoTxt: picoTxt
+          };
+        }
+        if (velAtual !== null && velAtual >= 4) {
+          return {
+            situacao: 'provavel_normalizado',
+            motivo: 'equipamento já entrou em movimento (' + Math.round(velAtual) + ' km/h)',
+            duracaoSeg: durAberta,
+            duracaoTxt: formatarDuracaoCurta(durAberta),
+            picoTxt: picoTxt
+          };
+        }
+      }
+      if (alerta.regra === 'semApontamento' && e.operacaoConfirmada === true && !semApontamento(e) && Number(e.operacaoTs) > tsDisparo) {
+        return {
+          situacao: 'provavel_normalizado',
+          motivo: 'operador já apontou ' + String(e.operacao || 'operação produtiva'),
+          duracaoSeg: durAberta,
+          duracaoTxt: formatarDuracaoCurta(durAberta),
+          picoTxt: picoTxt
+        };
+      }
+      if (alerta.regra === 'paradaImprodutiva' && e.operacaoConfirmada === true && !paradaImprodutiva(e) && Number(e.operacaoTs) > tsDisparo) {
+        return {
+          situacao: 'provavel_normalizado',
+          motivo: 'já saiu da parada para ' + String(e.operacao || 'operação'),
+          duracaoSeg: durAberta,
+          duracaoTxt: formatarDuracaoCurta(durAberta),
+          picoTxt: picoTxt
+        };
+      }
+    }
+
+    return {
+      situacao: 'ativo',
+      motivo: 'em curso',
+      duracaoSeg: durAberta,
+      duracaoTxt: formatarDuracaoCurta(durAberta),
+      picoTxt: picoTxt
+    };
+  }
+
+  function horaCurtaBr(ms) {
+    if (!Number.isFinite(Number(ms)) || Number(ms) <= 0) return '';
+    try {
+      return new Date(Number(ms)).toLocaleTimeString('pt-BR', {
+        timeZone: 'America/Sao_Paulo',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit'
+      });
+    } catch (_) {
+      return new Date(Number(ms)).toTimeString().slice(0, 8);
+    }
+  }
+
   function textoCobrancaWhatsApp(alerta, unidade, tratativa) {
     if (!alerta || typeof alerta !== 'object') return '';
     var e = alerta.e || {};
@@ -1132,10 +1260,28 @@
     var veic = [alerta.classe || '', alerta.numero || e.id || ''].filter(Boolean).join(' ').trim();
     var op = alerta.operador ? ' (Op. ' + alerta.operador + ')' : ' (sem operador definido)';
     var local = e.local ? ' · Local: ' + e.local : '';
+    var sit = avaliarSituacaoVivaAlerta(alerta, e, Date.now());
+    var sufixoPico = sit.picoTxt && Number(alerta.picoValor) > Number(alerta.valor || 0)
+      ? ' (pico registrado: ' + sit.picoTxt + ')'
+      : '';
+
+    if (sit.situacao === 'encerrado') {
+      var iniStr = horaCurtaBr(alerta.inicio || alerta.ts);
+      var fimStr = horaCurtaBr(alerta.encerradoEm);
+      var cabEnc = '📌 [REGISTRO COA — JÁ NORMALIZADO ·' + (unidade ? ' ' + unidade : ' Branco Peres') + ']';
+      var l1 = cabEnc + ' ' + frente + ' · ' + veic + op;
+      var l2 = 'Ocorrência registrada: ' + (alerta.nome || alerta.regra) + ' — ' + (alerta.texto || '') + sufixoPico;
+      var l3 = 'Janela SGPA: ' + (iniStr ? iniStr + (fimStr ? ' → ' + fimStr : '') + ' · ' : '') + 'durou ' + sit.duracaoTxt + (sit.picoTxt ? ' · pico ' + sit.picoTxt : '');
+      var l4 = tratativa && (tratativa.tag || tratativa.nota)
+        ? 'Tratativa COA: ' + [tratativa.tag, tratativa.nota].filter(Boolean).join(' — ')
+        : 'Situação atual: já normalizado antes do acionamento (orientação preventiva para evitar reincidência).';
+      return [l1, l2, l3, l4].filter(Boolean).join('\n');
+    }
+
     var prefixo = alerta.regra === 'emergencia' ? '🚨🔥 [EMERGÊNCIA COA' : '🚩 [COA';
     var cab = prefixo + (unidade ? ' ' + unidade : ' Branco Peres') + ']';
     var linha1 = cab + ' ' + frente + ' · ' + veic + op;
-    var linha2 = 'Alerta: ' + (alerta.nome || alerta.regra) + ' — ' + (alerta.texto || '');
+    var linha2 = 'Alerta: ' + (alerta.nome || alerta.regra) + ' — ' + (alerta.texto || '') + sufixoPico;
     var linha3 = (e.operacao ? 'Operação SGPA: ' + e.operacao : '') + local;
     var linha4 = tratativa && (tratativa.tag || tratativa.nota)
       ? 'Tratativa COA: ' + [tratativa.tag, tratativa.nota].filter(Boolean).join(' — ')
@@ -2455,7 +2601,7 @@
     var limpo = canonicalizarValorPreset(base);
     if (!isObject(limpo)) limpo = {};
     limpo.silencioAte = 0;
-    if (typeof limpo.intervaloSeg === 'number' && limpo.intervaloSeg < 30) limpo.intervaloSeg = 30;
+    if (typeof limpo.intervaloSeg === 'number' && limpo.intervaloSeg < 15) limpo.intervaloSeg = 15;
     if (typeof limpo.amostras === 'number' && limpo.amostras < 1) limpo.amostras = 1;
     if (typeof limpo.volume === 'number') limpo.volume = Math.max(0, Math.min(1, limpo.volume));
     if (typeof limpo.taxa === 'number') limpo.taxa = Math.max(0.5, Math.min(2, limpo.taxa));
@@ -2784,6 +2930,8 @@
     colheitaAcimaDaFaixa: colheitaAcimaDaFaixa,
     frotaMudaElegivel: frotaMudaElegivel,
     analisarFrentesCtt: analisarFrentesCtt,
+    formatarDuracaoCurta: formatarDuracaoCurta,
+    avaliarSituacaoVivaAlerta: avaliarSituacaoVivaAlerta,
     textoCobrancaWhatsApp: textoCobrancaWhatsApp,
     turnoAtualCoa: turnoAtualCoa,
     gerarBoletimPassagemTurno: gerarBoletimPassagemTurno,

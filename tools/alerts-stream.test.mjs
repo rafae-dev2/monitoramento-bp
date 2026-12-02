@@ -79,3 +79,34 @@ test('emite pulsos regulares de segundo plano quando solicitado e encerra ao par
   await new Promise((resolve) => setTimeout(resolve, 350));
   assert.equal(worker.mensagens.filter((m) => m.type === 'pulso').length, contagemAposParar);
 });
+
+test('descarrega quadros de alarme imediatamente (0ms) e desenvelopa idEquipamento/alarme aninhado', async () => {
+  const envelope = {
+    payload: {
+      alarmes: [
+        { idEquipamento: 'ALR-FAST-01', cdTpAlarme: 5, descAlarme: 'VELOCIDADE EXCEDIDA', vlPeso: 88, fgOnline: true },
+      ],
+    },
+  };
+  let controlador;
+  const corpo = new ReadableStream({
+    start(c) {
+      controlador = c;
+      c.enqueue(new TextEncoder().encode(JSON.stringify(envelope) + '\n'));
+    },
+  });
+  const worker = criarWorker(async () => new Response(corpo, { status: 200 }));
+  worker.enviar(abrir);
+  // Sem precisar fechar o stream nem esperar 90ms: o quadro de alarme sai imediatamente
+  await esperar(
+    worker.mensagens,
+    () => worker.mensagens.some((m) => m.type === 'quadros' && m.itens.some((i) => i.cdEquipamento === 'ALR-FAST-01')),
+    'flush imediato 0ms de alarme',
+  );
+  const item = worker.mensagens.filter((m) => m.type === 'quadros').flatMap((m) => m.itens)[0];
+  assert.equal(item.cdEquipamento, 'ALR-FAST-01');
+  assert.equal(item.type, 'alarme');
+  assert.equal(item.vlPeso, 88);
+  try { controlador.close(); } catch { /* ok */ }
+});
+
