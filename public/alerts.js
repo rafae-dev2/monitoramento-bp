@@ -3484,7 +3484,15 @@
       e.grupoEquipamento = String(a.descGrupoEquipamento).trim();
     }
     if (a.descOperacao) e.operacao = String(a.descOperacao);
+    if (a.cdOperacao != null && String(a.cdOperacao).trim() !== '') e.cdOperacao = String(a.cdOperacao).trim();
     const nomeAlarme = a.descTpAlarme || a.descAlarme || nomeTipo(codigo);
+    if (
+      (codigo === '10700' || codigo === '11500' || /\babast.*(?:motor\s*ligado|desligar\s*o?\s*motor)|\babast_ins_(?:ml|desligar_motor)/i.test(nomeAlarme)) &&
+      policy.ehAbastecimentoAguaBombeiro(e)
+    ) {
+      fecharOficial(id, codigo);
+      return;
+    }
     registrarTipo(codigo, nomeAlarme);
     const chave = id + '|sgpa:' + codigo;
     const st = marcar(id, 'sgpa:' + codigo, true, agora(), null);
@@ -7986,7 +7994,7 @@
     manutencaoPreditiva: 'Equipamento com 3 ou mais alertas mecânicos/RPM/motor em janela de 4 horas — sugere inspeção preventiva antes de quebra grave.',
     semOperadorTrabalhando: 'Pente-Fino v5.0: equipamento trabalhando ou deslocando (motor ligado, RPM ≥ 900 e vel. ≥ 5 km/h) sem operador identificado no computador de bordo.',
     chaveGeralLigada: 'Pente-Fino v5.0 (DESLIGAR_CHAVE_GERAL / CHUVA_DESLIGAR_CHAVE_GERAL): meia-chave/ignição ligada com motor parado (0 RPM) descarregando bateria; tolerância cai para 5 min durante Modo Chuva.',
-    abastecimentoMotorLigado: 'Segurança v5.0 (ABAST_INS_ML): abastecimento ou lubrificação em andamento com o motor ligado (RPM ≥ 650). Nunca é silenciado pelo Modo Chuva.',
+    abastecimentoMotorLigado: 'Segurança v5.0 (ABAST_INS_ML): abastecimento (901), lubrificação e abastecimento (906) ou insumo com motor ligado (RPM ≥ 650). Exceção: caminhão bombeiro em abastecimento com água pode manter o motor ligado. Nunca é silenciado pelo Modo Chuva.',
     microParadasCronicas: 'Pente-Fino v5.0 (efeito serrote / picadinho): 4+ micro-paradas curtas em 60 min somando tempo improdutivo relevante sem estourar um único alerta longo.',
     generico: 'Demais tipos oficiais, com o nome original do SGPA.',
   };

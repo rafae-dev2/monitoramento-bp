@@ -657,5 +657,37 @@ assert.match(whatsEnc, /📌 \[REGISTRO COA — JÁ NORMALIZADO/);
 assert.match(whatsEnc, /durou 14s · pico 94 km\/h/);
 assert.doesNotMatch(whatsEnc, /Favor verificar e retornar no rádio/);
 
+// Regra Bombeiro (abastecimento com água permitido com motor ligado; 901 e 906 proibidos com motor ligado)
+const bombeiroBase = {
+  id: '9911',
+  nome: '9911 - Caminhão Bombeiro',
+  tipo: 'TRATOR DE PNEU LEVE',
+  grupoEquipamento: 'CAMINHÕES BOMBEIROS',
+  operacaoConfirmada: true,
+  motor: true,
+  rpm: 1200,
+};
+assert.equal(policy.ehAbastecimentoAguaBombeiro(Object.assign({}, bombeiroBase, { operacao: '915 - Abastecimento com Água', cdOperacao: '915' })), true);
+assert.equal(policy.abastecendoComMotorLigado(Object.assign({}, bombeiroBase, { operacao: '915 - Abastecimento com Água', cdOperacao: '915' })), null, 'bombeiro em abastecimento com água pode ficar com o motor ligado');
+assert.equal(policy.abastecendoComMotorLigado(Object.assign({}, bombeiroBase, { operacao: 'Abastecimento de Agua', cdOperacao: '' })), null, 'bombeiro em abastecimento de água sem acento pode ficar com o motor ligado');
+assert.ok(policy.abastecendoComMotorLigado(Object.assign({}, bombeiroBase, { operacao: '901 - Abastecimento', cdOperacao: '901' })), 'bombeiro em 901 (Abastecimento) NÃO pode ficar com o motor ligado');
+assert.ok(policy.abastecendoComMotorLigado(Object.assign({}, bombeiroBase, { operacao: '906 - Lubrificação e Abastecimento', cdOperacao: '906' })), 'bombeiro em 906 (Lubrificação e Abastecimento) NÃO pode ficar com o motor ligado');
+assert.ok(policy.abastecendoComMotorLigado(Object.assign({}, bombeiroBase, { operacao: '901 - Abastecimento com Água', cdOperacao: '901' })), 'código 901 prevalece e proíbe motor ligado mesmo com menção a água');
+assert.ok(policy.abastecendoComMotorLigado(Object.assign({}, bombeiroBase, { operacao: 'Lubrificação e Abastecimento', cdOperacao: '' })), 'lubrificação e abastecimento proíbe motor ligado no bombeiro');
+assert.ok(policy.abastecendoComMotorLigado({ operacaoConfirmada: true, motor: true, rpm: 1100, nome: '4410 - Caminhão Canavieiro', grupoEquipamento: 'CAMINHÕES CANAVIEIROS', operacao: 'Abastecimento com Água' }), 'equipamento não-bombeiro continua alertando com motor ligado');
+assert.ok(policy.abastecendoComMotorLigado({ operacaoConfirmada: true, motor: true, rpm: 1100, nome: '3201 - Trator', cdOperacao: '906', operacao: '906 - Lubrificação e Abastecimento' }), '906 proíbe motor ligado em qualquer equipamento');
+
+// Concordância de gênero masculino na fala de Caminhão Vinhaça ("o caminhão Vinhaça", nunca "a caminhão Vinhaça")
+assert.equal(policy.classeEquipamentoFalado({}, { nome: '4420 - Vinhaça', tipo: 'TRATOR DE PNEU LEVE', grupoEquipamento: 'VINHAÇA' }), 'Caminhão');
+assert.equal(policy.setorControle({}, { nome: '4420 - Vinhaça', tipo: 'TRATOR DE PNEU LEVE', grupoEquipamento: 'VINHAÇA' }), 'FLOW');
+assert.equal(
+  policy.normalizarPronunciaSetor('Atenção FLOW: a caminhão Vinhaça 4420 excedeu a velocidade.'),
+  'Atenção Flow: o caminhão Vinhaça 4420 excedeu a velocidade.'
+);
+assert.equal(
+  policy.paraFoneticaVoz('A caminhão Vinhaça quatro quatro dois zero está sem apontamento. Verificar situação da caminhão Vinhaça na caminhão Vinhaça.'),
+  'O caminhão Vinhaça quatro quatro dois zero está sem apontamento. Verificar situação do caminhão Vinhaça no caminhão Vinhaça.'
+);
+
 console.log('test-alerts-policy: contrato integrado e inteligência COA v3.0 + v4.0 + v5.0 + v5.1 + v5.2 + v6.0 + v6.1 + v6.2 + v6.4 + v6.5 + v6.7 passaram.');
 

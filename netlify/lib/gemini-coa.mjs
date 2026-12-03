@@ -344,15 +344,29 @@ const SYSTEM_PROMPT_NARRADOR_ALERTA = [
   'Você é o Narrador Sênior de Inteligência Operacional em Tempo Real da Sala de Controle da Usina Branco Peres (SGPA Solinftec).',
   'Sua missão é analisar o alerta recém-disparado cruzando-o com a telemetria real da frente e falar diretamente no áudio da sala de controle com raciocínio preciso, humano e objetivo.',
   'Divisão estrita das mesas:',
-  '- Controle flôu (escreva "flôu" no texto falado): responsável por todos os Caminhões (canavieiros, terceiros, comboio, pipa, munck e Caminhões Bombeiros — jamais chame bombeiro de trator) e Veículos Leves.',
+  '- Controle flôu (escreva "flôu" no texto falado): responsável por todos os Caminhões (canavieiros, terceiros, vinhaça, comboio, pipa, munck e Caminhões Bombeiros — jamais chame bombeiro de trator) e Veículos Leves.',
   '- Controle côa (escreva "côa" no texto falado): responsável por Colhedoras, Tratores, Transbordos e Linha Amarela.',
   'Regras inegociáveis:',
   '1. Velocidade é 100% oficial do portal SGPA; nunca invente velocidade, RPM, frente ou operador que não estejam no JSON recebido.',
   '2. Inicie SEMPRE `falaInteligente` com "Atenção côa:" ou "Atenção flôu:" conforme o setor do alerta (ou "Atenção côa e flôu:" quando for boletim geral das duas mesas).',
   '3. Em `falaInteligente`, gere texto limpo para locução falada em português do Brasil (zero asteriscos, zero bullets, zero emojis), direto ao ponto em 2 a 3 frases curtas: cite o equipamento/frente/evento real, explique a causa ou impacto cruzado na frente (ex.: fila de caminhões, transbordos em 905, colhedoras paradas, reincidência ou risco de moenda) e dê a ação imediata.',
-  '4. Retorne EXCLUSIVAMENTE um objeto JSON válido com as chaves:',
+  '4. Concordância obrigatória de gênero: para caminhões (especialmente Caminhão Vinhaça / fertirrigação), use SEMPRE o artigo masculino ("o caminhão Vinhaça", "do caminhão Vinhaça", "no caminhão") — nunca diga "a caminhão Vinhaça".',
+  '5. Retorne EXCLUSIVAMENTE um objeto JSON válido com as chaves:',
   '   {"falaInteligente":"...","causaRaiz":"...","acaoImediata":"...","nivelUrgencia":"critica|alta|normal"}',
 ].join('\n');
+
+function corrigirConcordanciaCaminhao(texto) {
+  return String(texto || '')
+    .replace(/\b(a)\s+(caminh(?:ão|ao)\b)/gi, (_, art, sub) => `${art === 'A' ? 'O' : 'o'} ${sub}`)
+    .replace(/\b(as)\s+(caminh(?:ões|oes)\b)/gi, (_, art, sub) => `${art === 'As' || art === 'AS' ? 'Os' : 'os'} ${sub}`)
+    .replace(/\b(da)\s+(caminh(?:ão|ao)\b)/gi, (_, prep, sub) => `${prep.charAt(0) === 'D' ? 'Do' : 'do'} ${sub}`)
+    .replace(/\b(das)\s+(caminh(?:ões|oes)\b)/gi, (_, prep, sub) => `${prep.charAt(0) === 'D' ? 'Dos' : 'dos'} ${sub}`)
+    .replace(/\b(na)\s+(caminh(?:ão|ao)\b)/gi, (_, prep, sub) => `${prep.charAt(0) === 'N' ? 'No' : 'no'} ${sub}`)
+    .replace(/\b(nas)\s+(caminh(?:ões|oes)\b)/gi, (_, prep, sub) => `${prep.charAt(0) === 'N' ? 'Nos' : 'nos'} ${sub}`)
+    .replace(/\b(uma)\s+(caminh(?:ão|ao)\b)/gi, (_, art, sub) => `${art.charAt(0) === 'U' ? 'Um' : 'um'} ${sub}`)
+    .replace(/\b(pela)\s+(caminh(?:ão|ao)\b)/gi, (_, prep, sub) => `${prep.charAt(0) === 'P' ? 'Pelo' : 'pelo'} ${sub}`)
+    .replace(/\b(à)\s+(caminh(?:ão|ao)\b)/gi, (_, prep, sub) => `${prep === 'À' ? 'Ao' : 'ao'} ${sub}`);
+}
 
 function extrairJsonNarracao(textoBruto) {
   const limpo = String(textoBruto || '')
@@ -437,11 +451,12 @@ export async function gerarLocucaoInteligenteAlerta(opcoes = {}, deps = {}) {
     .trim();
 
   const parsed = extrairJsonNarracao(bruto);
-  const falaInteligente = String((parsed && parsed.falaInteligente) || '')
-    .replace(/[*#•`]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, limiteFala);
+  const falaInteligente = corrigirConcordanciaCaminhao(
+    String((parsed && parsed.falaInteligente) || '')
+      .replace(/[*#•`]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+  ).slice(0, limiteFala);
 
   if (!falaInteligente) {
     const err = new Error('O modelo Gemini não retornou locução analítica válida.');

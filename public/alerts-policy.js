@@ -497,13 +497,48 @@
     );
   }
 
+  /* Corrige concordância de gênero masculino para Caminhão (ex.: "a caminhão Vinhaça" → "o caminhão Vinhaça"). */
+  function corrigirConcordanciaFala(texto) {
+    if (texto == null) return '';
+    return String(texto)
+      .replace(/\b(a)\s+(caminh(?:ão|ao)\b)/gi, function (_, art, sub) {
+        return (art === 'A' ? 'O' : 'o') + ' ' + sub;
+      })
+      .replace(/\b(as)\s+(caminh(?:ões|oes)\b)/gi, function (_, art, sub) {
+        return (art === 'As' || art === 'AS' ? 'Os' : 'os') + ' ' + sub;
+      })
+      .replace(/\b(da)\s+(caminh(?:ão|ao)\b)/gi, function (_, prep, sub) {
+        return (prep.charAt(0) === 'D' ? 'Do' : 'do') + ' ' + sub;
+      })
+      .replace(/\b(das)\s+(caminh(?:ões|oes)\b)/gi, function (_, prep, sub) {
+        return (prep.charAt(0) === 'D' ? 'Dos' : 'dos') + ' ' + sub;
+      })
+      .replace(/\b(na)\s+(caminh(?:ão|ao)\b)/gi, function (_, prep, sub) {
+        return (prep.charAt(0) === 'N' ? 'No' : 'no') + ' ' + sub;
+      })
+      .replace(/\b(nas)\s+(caminh(?:ões|oes)\b)/gi, function (_, prep, sub) {
+        return (prep.charAt(0) === 'N' ? 'Nos' : 'nos') + ' ' + sub;
+      })
+      .replace(/\b(uma)\s+(caminh(?:ão|ao)\b)/gi, function (_, art, sub) {
+        return (art.charAt(0) === 'U' ? 'Um' : 'um') + ' ' + sub;
+      })
+      .replace(/\b(pela)\s+(caminh(?:ão|ao)\b)/gi, function (_, prep, sub) {
+        return (prep.charAt(0) === 'P' ? 'Pelo' : 'pelo') + ' ' + sub;
+      })
+      .replace(/\b(à)\s+(caminh(?:ão|ao)\b)/gi, function (_, prep, sub) {
+        return (prep === 'À' ? 'Ao' : 'ao') + ' ' + sub;
+      });
+  }
+
   /* Evita soletragem de COA e FLOW na transcrição visual e prepara a fonética pura (côa / flôu)
      para os sintetizadores de voz (Web Speech, AndroidTTS, iOS e Gemini TTS). */
   function normalizarPronunciaSetor(texto) {
     if (texto == null) return '';
-    return String(texto)
-      .replace(/\bC\s*[.\-]?\s*O\s*[.\-]?\s*A\b\.?/gi, 'Coa')
-      .replace(/\bF\s*[.\-]?\s*L\s*[.\-]?\s*O\s*[.\-]?\s*W\b\.?/gi, 'Flow');
+    return corrigirConcordanciaFala(
+      String(texto)
+        .replace(/\bC\s*[.\-]?\s*O\s*[.\-]?\s*A\b\.?/gi, 'Coa')
+        .replace(/\bF\s*[.\-]?\s*L\s*[.\-]?\s*O\s*[.\-]?\s*W\b\.?/gi, 'Flow')
+    );
   }
 
   function paraFoneticaVoz(texto) {
@@ -663,7 +698,7 @@
     if (/\b(?:veiculos?\s+leves?|camionet\w*|caminhonet\w*|carro|automove\w*|viatura|ambulancia|oroche|oroich|strada|hilux|saveiro|montana|toro|fiorino)\b/.test(nomeGrupo)) {
       return classeInformada === 'Utilitário' ? 'Utilitário' : 'Veículo';
     }
-    if (/\b(?:caminh(?:ao|oes)|truck|canavieir\w*|canavareir\w*|comboio|munck|cacamb\w*|prancha|oficina\s+volante|pipa)\b/.test(nomeGrupo)) {
+    if (/\b(?:caminh(?:ao|oes)|truck|canavieir\w*|canavareir\w*|comboio|munck|cacamb\w*|prancha|oficina\s+volante|pipa|vinhac\w*)\b/.test(nomeGrupo)) {
       return 'Caminhão';
     }
     if (classeInformada) {
@@ -682,7 +717,7 @@
     if (/\bempilhadeira\b/.test(tipo)) return 'Empilhadeira';
     if (/\b(?:vagao|carreta\s*agri)\b/.test(tipo)) return 'Vagão';
     if (/\btrator\b/.test(tipo)) return 'Trator';
-    if (/\b(?:caminh(?:ao|oes)|truck|canavieir\w*|canavareir\w*|comboio|munck|cacamb\w*|pipa)\b/.test(tipo)) return 'Caminhão';
+    if (/\b(?:caminh(?:ao|oes)|truck|canavieir\w*|canavareir\w*|comboio|munck|cacamb\w*|pipa|vinhac\w*)\b/.test(tipo)) return 'Caminhão';
     if (/\b(?:carreta|bitrem|rodotrem)\b/.test(tipo)) return 'Carreta';
     if (/\b(?:utilitari\w*|van)\b/.test(tipo)) return 'Utilitário';
     return 'Veículo';
@@ -1955,18 +1990,46 @@
     return null;
   }
 
+  function ehAbastecimentoAguaBombeiro(e) {
+    if (!e || typeof e !== 'object') return false;
+    if (!ehGrupoBombeiro(null, e)) return false;
+    var opBruta = String(e.operacao || e.descOperacao || '').trim();
+    var codOp = String(e.cdOperacao == null ? '' : e.cdOperacao).trim();
+    if (!codOp) {
+      var mCod = /^\s*(\d+)\s*[-–]/.exec(opBruta);
+      if (mCod) codOp = mCod[1];
+    }
+    // 901 (Abastecimento) e 906 (Lubrificação e Abastecimento) nunca têm exceção de motor ligado.
+    if (codOp === '901' || codOp === '906') return false;
+    var op = norm(opBruta).replace(/^\d+\s*-\s*/, '').replace(/[._\-\/]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!op || /\baguard/.test(op)) return false;
+    if (/\b(?:lubrific\w*|diesel|combustiv\w*|oleo|graxa)\b/.test(op)) return false;
+    return /\babast\w*\b/.test(op) && /\bagua\b/.test(op);
+  }
+
   function abastecendoComMotorLigado(e) {
     if (!e || typeof e !== 'object' || e.operacaoConfirmada !== true) return null;
     if (e.motor !== true) return null;
     var rpm = numericAlertValue(e.rpm);
     if (rpm === null || rpm < 650) return null;
     var opBruta = String(e.operacao || e.descOperacao || '').trim();
+    var codOp = String(e.cdOperacao == null ? '' : e.cdOperacao).trim();
+    if (!codOp) {
+      var mCod = /^\s*(\d+)\s*[-–]/.exec(opBruta);
+      if (mCod) codOp = mCod[1];
+    }
     var op = norm(opBruta).replace(/^\d+\s*-\s*/, '').replace(/[._\-\/]+/g, ' ').replace(/\s+/g, ' ').trim();
-    if (!op || /\baguard/.test(op)) return null;
-    if (/^(?:abastec|lubrific|insumo\s+abast|abast\s+ins)/.test(op)) {
+    if (!op && !codOp) return null;
+    if (op && /\baguard/.test(op)) return null;
+    // Caminhão bombeiro em "abastecimento com água" pode permanecer com o motor ligado (bomba acoplada).
+    if (ehAbastecimentoAguaBombeiro(e)) return null;
+    // Códigos 901 (Abastecimento) e 906 (Lubrificação e Abastecimento), bem como demais abastecimentos/lubrificações,
+    // continuam proibidos com o motor ligado.
+    if (codOp === '901' || codOp === '906' || /^(?:abastec|lubrific|insumo\s+abast|abast\s+ins)/.test(op)) {
       return {
         rpm: Math.round(rpm),
-        operacao: opBruta
+        codigoOperacao: codOp || '',
+        operacao: opBruta || (codOp === '906' ? '906 - Lubrificação e Abastecimento' : '901 - Abastecimento')
       };
     }
     return null;
@@ -2874,7 +2937,9 @@
       acao = setor === 'FLOW' ? 'Verificar disponibilidade e despacho no Controle flôu.' : 'Verificar operação e apontamento no Controle côa.';
     }
     var baseTexto = String(a.texto || a.nome || 'em alerta').replace(/\.$/, '');
-    var fala = prefixo + classe + ' ' + num + ' ' + baseTexto + (frente && baseTexto.toLowerCase().indexOf(frente.toLowerCase()) === -1 ? ' na ' + frente : '') + '. ' + causa + ' ' + acao;
+    var fala = corrigirConcordanciaFala(
+      prefixo + classe + ' ' + num + ' ' + baseTexto + (frente && baseTexto.toLowerCase().indexOf(frente.toLowerCase()) === -1 ? ' na ' + frente : '') + '. ' + causa + ' ' + acao
+    );
     return {
       ok: true,
       origem: 'especialista-local',
@@ -2923,6 +2988,7 @@
     montarTextoPush: montarTextoPush,
     montarTituloPush: montarTituloPush,
     garantirFrotaEmNumeros: garantirFrotaEmNumeros,
+    corrigirConcordanciaFala: corrigirConcordanciaFala,
     normalizarPronunciaSetor: normalizarPronunciaSetor,
     paraFoneticaVoz: paraFoneticaVoz,
     ehAlertaSeguranca: ehAlertaSeguranca,
@@ -2950,6 +3016,7 @@
     narrarAlertaContextualLocal: narrarAlertaContextualLocal,
     operandoSemOperador: operandoSemOperador,
     meiaChaveParada: meiaChaveParada,
+    ehAbastecimentoAguaBombeiro: ehAbastecimentoAguaBombeiro,
     abastecendoComMotorLigado: abastecendoComMotorLigado,
     avaliarMicroParadas: avaliarMicroParadas,
     mapearFrenteChamado: mapearFrenteChamado,
