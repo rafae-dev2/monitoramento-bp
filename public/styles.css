@@ -78,6 +78,7 @@ body {
   border-bottom: 1px solid rgba(255, 255, 255, 0.09);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   user-select: none;
+  contain: layout style;
   position: relative;
   z-index: 20;
 }
@@ -466,9 +467,33 @@ button:active:not(:disabled),
 }
 
 button:focus-visible,
-.btn:focus-visible {
+.btn:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
   outline: 2px solid var(--bp-ouro);
   outline-offset: 2px;
+}
+
+.skip-link {
+  position: fixed;
+  top: -64px;
+  left: 12px;
+  z-index: 10000;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--bp-ouro, #eab308);
+  color: #0b1017;
+  font-weight: 700;
+  font-size: 13px;
+  text-decoration: none;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  transition: top 0.16s ease;
+}
+
+.skip-link:focus {
+  top: 10px;
 }
 
 .primary,

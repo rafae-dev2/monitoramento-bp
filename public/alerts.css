@@ -398,6 +398,7 @@ button.mudo {
   padding: 14px 16px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.24);
   overflow: hidden;
+  contain: layout style;
   animation: sobe 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   transition: border-color 0.15s ease;
 }
@@ -3818,12 +3819,21 @@ html[data-acabamento='solido'] .ia-resposta-box {
   scrollbar-width: thin;
 }
 
-/* Virtualização nativa leve p/ catálogo SGPA extenso (300+ itens) sem afetar geometria inicial */
+/* Virtualização nativa leve p/ catálogo SGPA extenso (300+ itens) e histórico longo sem afetar geometria inicial */
 @supports (content-visibility: auto) {
   #cfg-tipos .alert-switch:nth-child(n + 25) {
     content-visibility: auto;
     contain-intrinsic-size: auto 64px;
   }
+  #lista-historico .alerta:nth-child(n + 20) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 130px;
+  }
+}
+
+#lista-ativos .alerta,
+#lista-historico .alerta {
+  contain: layout style;
 }
 
 /* Fallback sólido p/ navegadores/TVs sem suporte a backdrop-filter */

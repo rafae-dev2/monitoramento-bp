@@ -351,7 +351,17 @@ if (mode === 'fresh-inflight') {
   assert.equal(delRes.status, 200);
   assert.equal(delBody.ok, true);
   assert.equal(bancoPresets.has('COA-TURNO-A'), false);
-  console.log('OK: ia_locucao_alerta (raciocínio Gemini + WAV 24kHz) e preset_nuvem (Supabase RPC sanitizado) validados.');
+
+  // Hardening de segurança da API (awesome-skills): cabeçalhos de proteção + limite 413 de payload
+  assert.equal(delRes.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(delRes.headers.get('x-frame-options'), 'DENY');
+  const bigRes = await handler(request('?acao=ia_voz', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': 'test-limit' },
+    body: JSON.stringify({ texto: 'x'.repeat(20_000) }),
+  }), {});
+  assert.equal(bigRes.status, 413, 'payload acima de 16KB em ia_voz deve ser rejeitado com HTTP 413');
+  console.log('OK: ia_locucao_alerta (raciocínio Gemini + WAV 24kHz), preset_nuvem (Supabase RPC sanitizado) e hardening HTTP 413/headers validados.');
 } else {
   throw new Error(`Cenário desconhecido: ${mode}`);
 }

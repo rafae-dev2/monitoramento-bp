@@ -10,6 +10,7 @@
  *      com deduplicação em memória de eventId, lote único PostgREST e fallback individual.
  */
 
+import { timingSafeEqual } from 'node:crypto';
 import {
   VOZES_GEMINI_BR,
   sanitizarApiKeyGemini,
@@ -48,10 +49,40 @@ const JSON_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
   'Cache-Control': 'no-store',
   'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  Vary: 'Origin',
   'Access-Control-Allow-Origin': PORTAL_ORIGIN,
   'Access-Control-Allow-Headers': 'content-type, x-app-key',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
 };
+
+function chaveAppValida(recebida, esperada) {
+  if (!esperada) return true;
+  if (typeof recebida !== 'string' || !recebida) return false;
+  const a = Buffer.from(recebida, 'utf8');
+  const b = Buffer.from(String(esperada), 'utf8');
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+async function lerJsonLimitado(req, maxBytes = 80_000) {
+  const texto = await req.text().catch(() => null);
+  if (texto === null) return { ok: false, status: 400, erro: 'corpo inválido' };
+  if (Buffer.byteLength(texto, 'utf8') > maxBytes) {
+    return { ok: false, status: 413, erro: 'payload excede o limite permitido' };
+  }
+  let corpo = null;
+  try {
+    corpo = JSON.parse(texto);
+  } catch {
+    return { ok: false, status: 400, erro: 'JSON inválido' };
+  }
+  if (!corpo || typeof corpo !== 'object' || Array.isArray(corpo)) {
+    return { ok: false, status: 400, erro: 'corpo inválido' };
+  }
+  return { ok: true, corpo };
+}
 
 /* ------------------------------------------------------------------ */
 /* cache, deduplicação e proteção de borda / memória                  */
@@ -725,7 +756,7 @@ export default async function handler(req, ctx) {
     });
   }
 
-  if (process.env.APP_KEY && req.headers.get('x-app-key') !== process.env.APP_KEY) {
+  if (process.env.APP_KEY && !chaveAppValida(req.headers.get('x-app-key'), process.env.APP_KEY)) {
     return new Response(JSON.stringify({ erro: 'chave do app ausente ou inválida', error: 'chave do app ausente ou inválida' }), {
       status: 403,
       headers: JSON_HEADERS,
@@ -734,10 +765,11 @@ export default async function handler(req, ctx) {
 
   // POST ?acao=alerta → grava alertas disparados em lote com idempotência e economia de chamadas
   if (acao === 'alerta' && req.method === 'POST') {
-    const corpo = await req.json().catch(() => null);
-    if (!corpo || typeof corpo !== 'object') {
-      return new Response(JSON.stringify({ erro: 'corpo inválido' }), { status: 400, headers: JSON_HEADERS });
+    const lido = await lerJsonLimitado(req, 180_000);
+    if (!lido.ok) {
+      return new Response(JSON.stringify({ erro: lido.erro }), { status: lido.status, headers: JSON_HEADERS });
     }
+    const corpo = lido.corpo;
     const lista = Array.isArray(corpo.alertas) ? corpo.alertas : [corpo];
     if (lista.length > 40) {
       return new Response(JSON.stringify({ erro: 'lote excede o limite de 40 alertas' }), { status: 413, headers: JSON_HEADERS });
@@ -782,12 +814,12 @@ export default async function handler(req, ctx) {
 
   // POST ?acao=ia_voz → síntese neural nas novas vozes brasileiras do Google Gemini
   if (acao === 'ia_voz' && req.method === 'POST') {
-    const corpo = await req.json().catch(() => null);
-    if (!corpo || typeof corpo !== 'object') {
-      return new Response(JSON.stringify({ ok: false, erro: 'corpo inválido' }), { status: 400, headers: JSON_HEADERS });
+    const lido = await lerJsonLimitado(req, 16_000);
+    if (!lido.ok) {
+      return new Response(JSON.stringify({ ok: false, erro: lido.erro }), { status: lido.status, headers: JSON_HEADERS });
     }
     try {
-      const resultado = await sintetizarVozGemini(corpo);
+      const resultado = await sintetizarVozGemini(lido.corpo);
       return new Response(JSON.stringify(resultado), { status: 200, headers: JSON_HEADERS });
     } catch (e) {
       return new Response(
@@ -799,12 +831,12 @@ export default async function handler(req, ctx) {
 
   // POST ?acao=ia_raciocinio → raciocínio operacional COA/FLOW com Google Gemini 2.5 Flash Thinking
   if (acao === 'ia_raciocinio' && req.method === 'POST') {
-    const corpo = await req.json().catch(() => null);
-    if (!corpo || typeof corpo !== 'object') {
-      return new Response(JSON.stringify({ ok: false, erro: 'corpo inválido' }), { status: 400, headers: JSON_HEADERS });
+    const lido = await lerJsonLimitado(req, 80_000);
+    if (!lido.ok) {
+      return new Response(JSON.stringify({ ok: false, erro: lido.erro }), { status: lido.status, headers: JSON_HEADERS });
     }
     try {
-      const resultado = await raciocinarComGemini(corpo);
+      const resultado = await raciocinarComGemini(lido.corpo);
       return new Response(JSON.stringify(resultado), { status: 200, headers: JSON_HEADERS });
     } catch (e) {
       return new Response(
@@ -816,12 +848,12 @@ export default async function handler(req, ctx) {
 
   // POST ?acao=ia_locucao_alerta → analisa alerta com raciocínio Gemini + contexto da frente e já sintetiza áudio WAV pt-BR
   if (acao === 'ia_locucao_alerta' && req.method === 'POST') {
-    const corpo = await req.json().catch(() => null);
-    if (!corpo || typeof corpo !== 'object') {
-      return new Response(JSON.stringify({ ok: false, erro: 'corpo inválido' }), { status: 400, headers: JSON_HEADERS });
+    const lido = await lerJsonLimitado(req, 80_000);
+    if (!lido.ok) {
+      return new Response(JSON.stringify({ ok: false, erro: lido.erro }), { status: lido.status, headers: JSON_HEADERS });
     }
     try {
-      const resultado = await gerarLocucaoInteligenteAlerta(corpo);
+      const resultado = await gerarLocucaoInteligenteAlerta(lido.corpo);
       return new Response(JSON.stringify(resultado), { status: 200, headers: JSON_HEADERS });
     } catch (e) {
       return new Response(
@@ -839,22 +871,14 @@ export default async function handler(req, ctx) {
       return new Response(JSON.stringify(resOp.body), { status: resOp.status, headers: JSON_HEADERS });
     }
     if (req.method === 'POST') {
-      const text = await req.text().catch(() => '');
-      if (text.length > 120_000) {
-        return new Response(JSON.stringify({ ok: false, erro: 'preset excede o tamanho máximo permitido' }), {
-          status: 413,
+      const lido = await lerJsonLimitado(req, 120_000);
+      if (!lido.ok) {
+        return new Response(JSON.stringify({ ok: false, erro: lido.status === 413 ? 'preset excede o tamanho máximo permitido' : lido.erro }), {
+          status: lido.status,
           headers: JSON_HEADERS,
         });
       }
-      let corpo = null;
-      try {
-        corpo = JSON.parse(text);
-      } catch {
-        return new Response(JSON.stringify({ ok: false, erro: 'JSON inválido' }), { status: 400, headers: JSON_HEADERS });
-      }
-      if (!corpo || typeof corpo !== 'object') {
-        return new Response(JSON.stringify({ ok: false, erro: 'corpo inválido' }), { status: 400, headers: JSON_HEADERS });
-      }
+      const corpo = lido.corpo;
       const resOp = await operarPresetNuvem(String(corpo.subacao || corpo.operacao || 'salvar').toLowerCase(), corpo);
       return new Response(JSON.stringify(resOp.body), { status: resOp.status, headers: JSON_HEADERS });
     }

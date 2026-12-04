@@ -425,7 +425,7 @@
     }
     const alvo =
       which === 'monitplus' ? session.monitplusUrl : session.portalMap;
-    window.open(alvo, which === 'portal' ? '_self' : '_blank', 'noopener');
+    window.open(alvo, which === 'portal' ? '_self' : '_blank', 'noopener,noreferrer');
     hide(el.boot);
   }
 
@@ -485,7 +485,7 @@
     fail('Sem sessão automática', 'Cadastre as credenciais no Netlify ou use "Entrar com minha senha".');
   });
 
-  $('btn-menu').addEventListener('click', () => (el.menu.classList.contains('hide') ? show(el.menu) : hide(el.menu)));
+  $('btn-menu').addEventListener('click', () => (el.menu.classList.contains('hide') ? abrirModalAcessivel(el.menu, '#menu-fechar-x') : fecharModaisAcessiveis()));
   $('btn-portal').addEventListener('click', () => {});
   if ($('btn-chamados-bar')) {
     $('btn-chamados-bar').addEventListener('click', () => {
@@ -493,7 +493,7 @@
       if (window.MonitoramentoAlertas && typeof window.MonitoramentoAlertas.abrirSistemaChamados === 'function') {
         window.MonitoramentoAlertas.abrirSistemaChamados('/novo');
       } else {
-        window.open('/chamados-app.html?rota=/novo', '_blank', 'noopener');
+        window.open('/chamados-app.html?rota=/novo', '_blank', 'noopener,noreferrer');
       }
     });
   }
@@ -618,7 +618,7 @@
       if (window.MonitoramentoAlertas && typeof window.MonitoramentoAlertas.abrirSistemaChamados === 'function') {
         window.MonitoramentoAlertas.abrirSistemaChamados('/novo');
       } else {
-        window.open('/chamados-app.html?rota=/novo', '_blank', 'noopener');
+        window.open('/chamados-app.html?rota=/novo', '_blank', 'noopener,noreferrer');
       }
     }
     if (act === 'fixar-painel' && ALERTAS_ON) {
@@ -688,6 +688,65 @@
     if (alvo && alvo.dataset && alvo.dataset.act === 'close-about') hide(el.about);
   });
 
+  const bpHealth = {
+    startedAt: Date.now(),
+    reconnects: 0,
+    jsErrors: 0,
+    lastError: '',
+    online: typeof navigator !== 'undefined' ? navigator.onLine !== false : true,
+  };
+  if (typeof window !== 'undefined') {
+    window.__bpHealth = bpHealth;
+    window.addEventListener('error', (ev) => {
+      bpHealth.jsErrors += 1;
+      bpHealth.lastError = String((ev && ev.message) || 'erro de script').slice(0, 140);
+    });
+    window.addEventListener('unhandledrejection', (ev) => {
+      bpHealth.jsErrors += 1;
+      const reason = ev && ev.reason;
+      bpHealth.lastError = String((reason && reason.message) || reason || 'promessa rejeitada').slice(0, 140);
+    });
+    window.addEventListener('offline', () => { bpHealth.online = false; });
+    window.addEventListener('online', () => { bpHealth.online = true; bpHealth.reconnects += 1; });
+  }
+
+  let ultimoFocoAntesModal = null;
+  function abrirModalAcessivel(modalEl, focoSeletor) {
+    if (!modalEl) return;
+    ultimoFocoAntesModal = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    show(modalEl);
+    if (modalEl === el.menu && el.btnMenu) el.btnMenu.setAttribute('aria-expanded', 'true');
+    const alvo = (focoSeletor && modalEl.querySelector(focoSeletor)) || modalEl.querySelector('button, [href], input, select, textarea');
+    if (alvo && typeof alvo.focus === 'function') alvo.focus();
+  }
+  function fecharModaisAcessiveis() {
+    const haviaAberto = !el.menu.classList.contains('hide') || !el.about.classList.contains('hide') || !el.login.classList.contains('hide');
+    hide(el.menu);
+    hide(el.about);
+    if (el.btnMenu) el.btnMenu.setAttribute('aria-expanded', 'false');
+    if (session) hide(el.login);
+    if (!haviaAberto && window.MonitoramentoAlertas) {
+      const mCham = document.getElementById('modal-chamados-bp');
+      const mPass = document.getElementById('modal-passagem-turno');
+      const mCfg = document.getElementById('cfg-alertas');
+      const mPainel = document.getElementById('alertas-painel');
+      if (mCham && !mCham.classList.contains('hide') && typeof window.MonitoramentoAlertas.fecharSistemaChamados === 'function') {
+        window.MonitoramentoAlertas.fecharSistemaChamados();
+      } else if (mPass && !mPass.classList.contains('hide') && typeof window.MonitoramentoAlertas.fecharPassagemTurno === 'function') {
+        window.MonitoramentoAlertas.fecharPassagemTurno();
+      } else if (mCfg && !mCfg.classList.contains('hide')) {
+        const btnX = document.getElementById('cfg-fechar-x');
+        if (btnX) btnX.click();
+      } else if (mPainel && !mPainel.classList.contains('hide') && typeof window.MonitoramentoAlertas.fecharPainel === 'function' && !(typeof window.MonitoramentoAlertas.painelFixoAtivo === 'function' && window.MonitoramentoAlertas.painelFixoAtivo())) {
+        window.MonitoramentoAlertas.fecharPainel();
+      }
+    }
+    if (haviaAberto && ultimoFocoAntesModal && typeof ultimoFocoAntesModal.focus === 'function') {
+      try { ultimoFocoAntesModal.focus(); } catch { /* noop */ }
+      ultimoFocoAntesModal = null;
+    }
+  }
+
   function toggleFullscreen() {
     if (document.fullscreenElement) document.exitFullscreen();
     else document.documentElement.requestFullscreen().catch(() => {});
@@ -695,10 +754,19 @@
 
   function showAbout() {
     const w = (session && session.who) || {};
+    const uptimeMin = Math.max(0, Math.round((Date.now() - bpHealth.startedAt) / 60000));
+    const saude = bpHealth.online ? 'online' : 'offline';
+    const ver = (window.MonitoramentoAlertas && window.MonitoramentoAlertas.VERSAO) || '6.7.0';
     $('about-meta').textContent =
-      'tela: ' + TELA + ' · usuário: ' + (w.usuario || '—') + ' · unidade: ' + (w.unidade || '—') +
-      ' · cliente: ' + (w.cliente || '—');
-    show(el.about);
+      'v' + ver + ' · tela: ' + TELA + ' · usuário: ' + (w.usuario || '—') + ' · unidade: ' + (w.unidade || '—') +
+      ' · cliente: ' + (w.cliente || '—') + ' · rede: ' + saude + ' · ativo há ' + uptimeMin + ' min';
+    abrirModalAcessivel(el.about, '[data-act="close-about"]');
+  }
+
+  function campoDeTextoAtivo(target) {
+    if (!target || !(target instanceof HTMLElement)) return false;
+    const tag = target.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
   }
 
   document.addEventListener('keydown', (ev) => {
@@ -707,10 +775,34 @@
       openEmbeddedMap(false);
     }
     if (ev.key === 'Escape') {
-      hide(el.menu);
-      hide(el.about);
+      fecharModaisAcessiveis();
       if (document.documentElement.dataset.telao === '1' && window.MonitoramentoAlertas && typeof window.MonitoramentoAlertas.alternarTelao === 'function') {
         window.MonitoramentoAlertas.alternarTelao(false);
+      }
+      return;
+    }
+    if (ev.altKey && !ev.ctrlKey && !ev.metaKey && !campoDeTextoAtivo(ev.target)) {
+      const k = String(ev.key || '').toLowerCase();
+      if (k === 'a' && ALERTAS_ON && window.MonitoramentoAlertas) {
+        ev.preventDefault();
+        if (!alertasLigados && session) ligarAlertas();
+        const painel = document.getElementById('alertas-painel');
+        if (painel && !painel.classList.contains('hide') && typeof window.MonitoramentoAlertas.fecharPainel === 'function') {
+          window.MonitoramentoAlertas.fecharPainel();
+        } else if (typeof window.MonitoramentoAlertas.abrirPainel === 'function') {
+          window.MonitoramentoAlertas.abrirPainel('ativos');
+        }
+      } else if (k === 'm' && ALERTAS_ON && window.MonitoramentoAlertas && typeof window.MonitoramentoAlertas.alternarVoz === 'function') {
+        ev.preventDefault();
+        window.MonitoramentoAlertas.alternarVoz();
+      } else if (k === 'p' && ALERTAS_ON && window.MonitoramentoAlertas && typeof window.MonitoramentoAlertas.alternarPainelFixo === 'function') {
+        ev.preventDefault();
+        if (!alertasLigados && session) ligarAlertas();
+        window.MonitoramentoAlertas.alternarPainelFixo();
+      } else if (k === 'c' && window.MonitoramentoAlertas && typeof window.MonitoramentoAlertas.abrirSistemaChamados === 'function') {
+        ev.preventDefault();
+        if (ALERTAS_ON && !alertasLigados && session) ligarAlertas();
+        window.MonitoramentoAlertas.abrirSistemaChamados('/novo');
       }
     }
   });

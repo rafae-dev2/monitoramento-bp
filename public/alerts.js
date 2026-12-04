@@ -5280,7 +5280,7 @@
     <textarea id="passagem-texto" rows="13" aria-label="Texto da passagem de turno" spellcheck="false"></textarea>
     <div class="row">
       <button id="passagem-copiar" type="button" class="primary">📋 Copiar boletim</button>
-      <a id="passagem-whats" class="btn" target="_blank" rel="noopener">💬 Enviar WhatsApp</a>
+      <a id="passagem-whats" class="btn" target="_blank" rel="noopener noreferrer">💬 Enviar WhatsApp</a>
       <button id="passagem-imprimir" type="button">🖨️ Imprimir / PDF</button>
       <button id="passagem-fechar" type="button">Fechar</button>
     </div>
@@ -5848,7 +5848,7 @@
           const destino = rotaAtualChamados === '/diretoria-premium.html'
             ? '/diretoria-premium.html'
             : `/chamados-app.html?rota=${encodeURIComponent(rotaAtualChamados || '/novo')}`;
-          window.open(destino, '_blank', 'noopener');
+          window.open(destino, '_blank', 'noopener,noreferrer');
         };
       }
       el.modalChamados.querySelectorAll('[data-chamados-rota]').forEach((btnRota) => {
@@ -7067,6 +7067,7 @@
       copiarTextoArea(txt, 'Pop-up de impressão bloqueado — boletim copiado para a área de transferência.');
       return;
     }
+    try { w.opener = null; } catch { /* ignora */ }
     w.document.write(`<!doctype html><html lang="pt-br"><head><meta charset="utf-8"><title>Passagem de Turno COA</title>` +
       `<style>body{font:13px/1.6 ui-monospace,Consolas,monospace;padding:24px;color:#111}pre{white-space:pre-wrap;margin:0}</style></head>` +
       `<body><pre>${esc(txt)}</pre></body></html>`);
@@ -9092,7 +9093,7 @@
             <strong>${esc(item.nome || item.codigo)}</strong>
             <code>${esc(item.codigo)}</code>
           </div>
-          <small class="fine">${item.autor ? `Por ${esc(item.autor)} · ` : ''}${r.codigosSgpaPersonalizados || 0} códigos SGPA · ${r.codigosMarcadosCriticos || 0} ⭐ críticos${item.atualizadoEm ? ' · ' + new Date(item.atualizadoEm).toLocaleString('pt-BR') : ''}</small>
+          <small class="fine">${item.autor ? `Por ${esc(item.autor)} · ` : ''}${Number(r.codigosSgpaPersonalizados) || 0} códigos SGPA · ${Number(r.codigosMarcadosCriticos) || 0} ⭐ críticos${item.atualizadoEm ? ' · ' + esc(new Date(item.atualizadoEm).toLocaleString('pt-BR')) : ''}</small>
         </div>
         <div class="preset-salvo-acoes">
           <button type="button" class="primary" data-nuvem-carregar="${esc(item.codigo)}">☁️ Carregar</button>
