@@ -12,13 +12,29 @@
   ],
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#080e14",
-  "theme_color": "#080e14",
+  "background_color": "#151311",
+  "theme_color": "#151311",
   "lang": "pt-BR",
   "dir": "ltr",
   "categories": [
     "productivity",
     "business"
+  ],
+  "shortcuts": [
+    {
+      "name": "Central de Alertas",
+      "short_name": "Alertas",
+      "description": "Abrir direto na Central de Alertas COA & FLOW",
+      "url": "/?alertas=1",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Novo Chamado COA & FLOW",
+      "short_name": "Chamados",
+      "description": "Registrar novo chamado operacional integrado",
+      "url": "/chamados-app.html?rota=/novo",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
   ],
   "icons": [
     {
