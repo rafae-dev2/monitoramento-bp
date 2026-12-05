@@ -710,5 +710,11 @@ assert.equal(
 const pSeqFora = policy.paradaImprodutiva({ cdOperacao: '964', operacao: '964 - Ag. Sequenc. de Trabalho', cdFazenda: '18', local: '18 / 04' });
 assert.ok(pSeqFora && pSeqFora.id === 'agSequencTrabalho', 'Aguardando Sequência fora da Usina (outro fundo/fazenda) deve alarmar normalmente');
 
+// Caminhão no aguarde (ex.: 4461) com abreviações pontuadas AG. CARREGAMENTO ou códigos 908/920
+assert.equal(policy.caminhaoNoAguarde({ nome: '4461 - Caminhão Canavieiro', tipo: 'CAMINHAO CANAVIEIRO', operacao: '908 - AG. CARREGAMENTO', cdOperacao: '908' }), true);
+assert.equal(policy.caminhaoNoAguarde({ nome: '4461 - Caminhão Canavieiro', tipo: 'CAMINHAO CANAVIEIRO', operacao: 'AG. CARREG.' }), true);
+assert.equal(policy.caminhaoNoAguarde({ nome: '4461 - Caminhão Canavieiro', tipo: 'CAMINHAO CANAVIEIRO', operacao: 'No aguarde' }), true);
+assert.equal(policy.caminhaoNoAguarde({ nome: '4461 - Caminhão Canavieiro', tipo: 'CAMINHAO CANAVIEIRO', operacao: '920 - Fila Única', cdOperacao: '920' }), true);
+
 console.log('test-alerts-policy: contrato integrado e inteligência COA v3.0 + v4.0 + v5.0 + v5.1 + v5.2 + v6.0 + v6.1 + v6.2 + v6.4 + v6.5 + v6.7 passaram.');
 

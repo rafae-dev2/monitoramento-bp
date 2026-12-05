@@ -2366,10 +2366,82 @@ with sync_playwright() as pw:
     }""")
     print('OK: Troca de Turno excedida (> 5 min, ex.: caminhão 4620) e Aguardando Sequência ignorado na Usina (Fundo 25) validados')
 
+    # Regressão Frente 2 (4426 carregando + 4461 no aguarde sem descFrente, mesma fazenda / AG. CARREGAMENTO)
+    # + Auditoria de Performance Anti-Travamento no Mapa (200 equipamentos + rajada de 12 alarmes + toasts sem backdrop-filter)
+    page.evaluate("""() => {
+      __test.reset();
+      __test.capturarFalas();
+      MonitoramentoAlertas.configurar({
+        ativo: true, voz: true, popup: true, som: false, vibrar: false, notificacao: false,
+        flowUltimoCaminhaoAtivo: true, flowFrente2Ativa: true,
+      });
+      const tNow = Date.now();
+      const isoNow = new Date(tNow).toISOString();
+      __test.aplicarTelemetria([
+        { cdEquipamento: 'CAM-4426', descEquipamento: '4426 - Caminhão Canavieiro', descTpEquipamento: 'CAMINHAO CANAVIEIRO', descGrupoEquipamento: 'CAMINHÕES CANAVIEIRO TERC', descFrente: 'Frente 2', cdFazenda: '18', cdOperacao: 201, descOperacao: '201 - Carregando Cana', fgMonitoramentoAtivo: 'T', vlTempoSemComunicacao: '0 DIA(S) 00:00:05', dtHrLocal: isoNow },
+        { cdEquipamento: 'CAM-4461', descEquipamento: '4461 - Caminhão Canavieiro', descTpEquipamento: 'CAMINHAO CANAVIEIRO', descGrupoEquipamento: 'CAMINHÕES CANAVIEIRO TERC', descFrente: '', cdFazenda: '18', cdOperacao: 908, descOperacao: '908 - AG. CARREGAMENTO', fgMonitoramentoAtivo: 'T', vlTempoSemComunicacao: '0 DIA(S) 00:00:05', dtHrLocal: isoNow },
+      ]);
+      __test.regrasFlowUltimoCaminhao(tNow);
+      if (MonitoramentoAlertas.ativos().some(a => a.regra === 'flowUltimoCaminhao')) {
+        throw new Error('Com 4426 carregando e 4461 no aguarde na Frente 2 (mesma fazenda 18), NÃO deveria disparar último caminhão Flow');
+      }
+
+      // Auditoria de Performance: 200 equipamentos + rajada de 12 alarmes oficiais simultâneos + toasts sem blur GPU
+      MonitoramentoAlertas.aplicarTema('studio-escuro');
+      const frota200 = [];
+      for (let i = 1; i <= 200; i++) {
+        frota200.push({
+          cdEquipamento: 'PERF-' + i,
+          descEquipamento: (5000 + i) + ' - Trator BP',
+          descTpEquipamento: 'TRATOR',
+          descFrente: 'Frente ' + ((i % 3) + 1),
+          cdFazenda: '18',
+          cdOperacao: 101,
+          descOperacao: '101 - Operando',
+          vlVelocidade: 12,
+          vlParametro4: 1500,
+          vlEd1: '1',
+          fgMonitoramentoAtivo: 'T',
+          vlTempoSemComunicacao: '0 DIA(S) 00:00:05',
+          dtHrLocal: isoNow,
+        });
+      }
+      const alarmes12 = [];
+      for (let j = 1; j <= 12; j++) {
+        alarmes12.push({
+          cdEquipamento: 'PERF-' + j,
+          cdId: 'OCC-PERF-' + j,
+          cdTpAlarme: 5,
+          descTpAlarme: 'VELOCIDADE EXCEDIDA',
+          descEquipamento: (5000 + j) + ' - Trator BP',
+          descTpEquipamento: 'TRATOR',
+          descFrente: 'Frente 1',
+          vlAlarme: 72,
+          fgOnline: true,
+        });
+      }
+      const p0 = performance.now();
+      __test.aplicarTelemetria(frota200);
+      __test.espelharAlarmes(alarmes12);
+      __test.tique();
+      const durMs = performance.now() - p0;
+      if (durMs > 1200) {
+        throw new Error('Rajada de 200 equipamentos + 12 alarmes excedeu orçamento de fluidez: ' + durMs.toFixed(1) + 'ms');
+      }
+      const toastEl = document.querySelector('#toasts .alerta');
+      if (!toastEl) throw new Error('Toast não renderizado no teste de performance');
+      const bfToast = getComputedStyle(toastEl).backdropFilter || getComputedStyle(toastEl).webkitBackdropFilter || 'none';
+      if (bfToast !== 'none') {
+        throw new Error('Toast flutuante sobre o mapa NÃO deve usar backdrop-filter pesado (evita travar mapa): ' + bfToast);
+      }
+      __test.restaurarFalas();
+    }""")
+    print('OK: Frente 2 (4426 carregando + 4461 no aguarde) corrigida e auditoria anti-travamento (200 máquinas + rajada + zero blur nos toasts) validada')
+
     assert not errors, errors
     assert not any(m=='POST' for m,u in requests), 'Teste tentou POST'
     assert not any('sgpa-solinftec' in u or 'supabase' in u or 'netlify' in u for m,u in requests), 'Teste tentou rede produção'
     print('OK: zero erros JavaScript, nenhuma rede ou escrita de produção')
     browser.close()
-    print(f'Testes integrados passaram: {len(result)+26} grupos de verificações.')
+    print(f'Testes integrados passaram: {len(result)+27} grupos de verificações.')
 

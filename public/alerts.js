@@ -2170,11 +2170,46 @@
   }
 
   /* relógio fino: avalia ociosidade, sondas rápidas de confirmação e janelas de tempo entre leituras */
+  let ultimoAvaliarTempoTs = 0;
+  let ultimoSaveOciosoTs = 0;
+  let ultimoSaveCustoTs = 0;
+  let ultimoComboioContTs = 0;
+  let ultimoComboioContVal = 0;
+  let renderLotePendente = false;
+  let timerSalvarHist = null;
+
+  function salvarHistSuave() {
+    if (timerSalvarHist) return;
+    timerSalvarHist = setTimeout(() => {
+      timerSalvarHist = null;
+      salvar(KEY_HIST, hist);
+    }, 350);
+  }
+  function flushHistSuave() {
+    if (!timerSalvarHist) return;
+    clearTimeout(timerSalvarHist);
+    timerSalvarHist = null;
+    salvar(KEY_HIST, hist);
+  }
+  function solicitarRenderPosEmissao() {
+    if (emLoteEspelho) {
+      renderLotePendente = true;
+      return;
+    }
+    renderAtivos();
+    renderCabecalho();
+  }
+
   function tique() {
     if (!cfg.ativo) return;
     try {
       const ts = agora();
-      if (frota.size) avaliarFrota(ts, 'tempo');
+      // Avalia temporizadores de paradas/ociosidade a cada 5s (limiares são em minutos),
+      // evitando percorrer 200+ equipamentos na main thread a cada 1s enquanto o usuário usa o mapa.
+      if (frota.size && (ultimoAvaliarTempoTs === 0 || ts - ultimoAvaliarTempoTs >= 5000)) {
+        ultimoAvaliarTempoTs = ts;
+        avaliarFrota(ts, 'tempo');
+      }
       if (encerradosRecentes.size) podarEncerradosRecentes(ts);
       if (iniciar.escutou && timer !== null && cfg.espelharServidor && !correndo && !sondaCorrendo && estado.backoff === 0) {
         let temOficialAtivo = false;
@@ -2389,7 +2424,10 @@
       ociosidadeTurno.itens[id] = atual;
       mudou = true;
     }
-    if (mudou) salvar(KEY_OCIOSIDADE, ociosidadeTurno);
+    if (mudou && (ultimoSaveOciosoTs === 0 || ts - ultimoSaveOciosoTs >= 15_000)) {
+      ultimoSaveOciosoTs = ts;
+      salvar(KEY_OCIOSIDADE, ociosidadeTurno);
+    }
   }
 
   function resumoFrentes() {
@@ -2498,7 +2536,10 @@
       custoImprodutivoTurno.porClasse[info.classeCusto] = Math.round(((custoImprodutivoTurno.porClasse[info.classeCusto] || 0) + inc) * 100) / 100;
       somou = true;
     }
-    if (somou) salvar(KEY_FINANCEIRO, custoImprodutivoTurno);
+    if (somou && (ultimoSaveCustoTs === 0 || ts - ultimoSaveCustoTs >= 15_000)) {
+      ultimoSaveCustoTs = ts;
+      salvar(KEY_FINANCEIRO, custoImprodutivoTurno);
+    }
   }
 
   function custoTurno() {
@@ -2855,11 +2896,14 @@
     const lotes = modo !== 'tempo';
     const modoAnterior = avaliacaoSoTempo;
     const observacaoAnterior = observacaoEmAvaliacao;
+    const eraLote = emLoteEspelho;
     avaliacaoSoTempo = !lotes;
+    emLoteEspelho = true;
     const rodada = lotes ? ++sequenciaObservacao : 0;
     let cont = 0;
     try {
-      atualizarFrentesInferidas(ts);
+      // Inferência espacial Haversine só precisa rodar quando chegam posições novas (lotes), nunca no tique de tempo.
+      if (lotes) atualizarFrentesInferidas(ts);
       for (const e of frota.values()) {
         if (lotes && dentroDoEscopo(e, { ignorarAtraso: true })) {
           const tsEquipMuda = Number(e.tsEquipamento);
@@ -2905,6 +2949,12 @@
     } finally {
       avaliacaoSoTempo = modoAnterior;
       observacaoEmAvaliacao = observacaoAnterior;
+      emLoteEspelho = eraLote;
+      if (!eraLote && renderLotePendente) {
+        renderLotePendente = false;
+        renderAtivos();
+        renderCabecalho();
+      }
     }
   }
 
@@ -3226,24 +3276,67 @@
       { nome: 'Frente 3', ativa: cfg.flowFrente3Ativa !== false },
     ];
     const maxAtrasoSeg = Math.max(5, Number(cfg.maxAtrasoMin) || 20) * 60;
+    const maxAtrasoAguardeSeg = Math.max(45 * 60, maxAtrasoSeg);
     const mapa = new Map();
     for (const f of frentesAlvo) {
-      mapa.set(f.nome, { nome: f.nome, ativa: f.ativa, carregando: [], aguardando: [] });
+      mapa.set(f.nome, { nome: f.nome, ativa: f.ativa, carregando: [], carregandoEqs: [], aguardando: [] });
     }
+    const aguardandoSemFrente = [];
     for (const e of frota.values()) {
       if (!e || String(e.ativo || 'T').toUpperCase() === 'F') continue;
       if (e.operacaoConfirmada !== true) continue;
       if (!policy.ehCaminhaoCanavieiro(e)) continue;
-      if (e.atraso != null && Number.isFinite(Number(e.atraso)) && Number(e.atraso) > maxAtrasoSeg) continue;
+      const emCarreg = policy.caminhaoEmCarregamento(e);
+      const emAguard = !emCarreg && policy.caminhaoNoAguarde(e);
+      if (!emCarreg && !emAguard) continue;
+      const atrasoLim = emAguard ? maxAtrasoAguardeSeg : maxAtrasoSeg;
+      if (e.atraso != null && Number.isFinite(Number(e.atraso)) && Number(e.atraso) > atrasoLim) continue;
       const frenteBruta = frenteOperacional(e) || String(e.grupoEquipamento || '').trim();
       const frenteColh = policy.frenteColheitaPrincipal(frenteBruta);
-      if (!frenteColh || !mapa.has(frenteColh)) continue;
-      const bucket = mapa.get(frenteColh);
       const num = String(e.numero || e.id);
-      if (policy.caminhaoEmCarregamento(e)) {
-        if (!bucket.carregando.includes(num)) bucket.carregando.push(num);
-      } else if (policy.caminhaoNoAguarde(e)) {
-        if (!bucket.aguardando.includes(num)) bucket.aguardando.push(num);
+      if (frenteColh && mapa.has(frenteColh)) {
+        const bucket = mapa.get(frenteColh);
+        if (emCarreg) {
+          if (!bucket.carregando.includes(num)) {
+            bucket.carregando.push(num);
+            bucket.carregandoEqs.push(e);
+          }
+        } else if (emAguard) {
+          if (!bucket.aguardando.includes(num)) bucket.aguardando.push(num);
+        }
+      } else if (emAguard) {
+        aguardandoSemFrente.push({ num, e });
+      }
+    }
+    // Caminhões canavieiros terceiros no aguarde (ex.: 4461) frequentemente vêm sem descFrente no SGPA:
+    // associamos à frente do caminhão carregando (ex.: 4426) quando estão na mesma fazenda (cdFazenda) ou até 5 km.
+    if (aguardandoSemFrente.length) {
+      for (const itemAg of aguardandoSemFrente) {
+        const eqAg = itemAg.e;
+        const fazAg = String(eqAg.cdFazenda || '').replace(/^0+(?=\d)/, '').trim();
+        const posAg = eqAg.geohash ? policy.decodificarGeohash(eqAg.geohash) : null;
+        let melhorBucket = null;
+        let melhorDist = Infinity;
+        for (const bucket of mapa.values()) {
+          if (!bucket.carregandoEqs.length) continue;
+          for (const eqCar of bucket.carregandoEqs) {
+            const fazCar = String(eqCar.cdFazenda || '').replace(/^0+(?=\d)/, '').trim();
+            const posCar = eqCar.geohash ? policy.decodificarGeohash(eqCar.geohash) : null;
+            if (posAg && posCar) {
+              const dKm = policy.distanciaKm(posAg.lat, posAg.lon, posCar.lat, posCar.lon);
+              if (Number.isFinite(dKm) && dKm <= 5.0 && dKm < melhorDist) {
+                melhorDist = dKm;
+                melhorBucket = bucket;
+              }
+            }
+            if (!melhorBucket && fazAg && fazCar && fazAg === fazCar) {
+              melhorBucket = bucket;
+            }
+          }
+        }
+        if (melhorBucket && !melhorBucket.aguardando.includes(itemAg.num)) {
+          melhorBucket.aguardando.push(itemAg.num);
+        }
       }
     }
     const cooldown = Math.max(0, Number(cfg.cooldownMin) || 0) * 60000;
@@ -3432,7 +3525,8 @@
     } finally {
       emLoteEspelho = eraLote;
     }
-    if (!emLoteEspelho && alterouPainel) {
+    if (!emLoteEspelho && (alterouPainel || renderLotePendente)) {
+      renderLotePendente = false;
       renderAtivos();
       renderCabecalho();
     }
@@ -3705,15 +3799,14 @@
         usuario: ctx.usuario || '',
       });
       if (hist.length > MAX_HIST) hist.length = MAX_HIST;
-      salvar(KEY_HIST, hist);
+      salvarHistSuave();
     }
     if (!a.simulado) registrarNoServidor(alerta);
     const vozLocalSemPontoConfirmado = alerta.fonte === 'app' &&
       alerta.regra === 'ociosoSemApontamento' &&
       alerta.e.operacaoConfirmada === true && policy.semApontamento(alerta.e);
     if (!alerta.notificar && !a.simulado && !vozLocalSemPontoConfirmado) {
-      renderAtivos();
-      renderCabecalho();
+      solicitarRenderPosEmissao();
       return; // só central/histórico: não consome rajada nem entrega canais
     }
 
@@ -3724,8 +3817,7 @@
       : null;
     if (chuvaAtiva) {
       alerta.emChuva = chuvaAtiva.frente;
-      renderAtivos();
-      renderCabecalho();
+      solicitarRenderPosEmissao();
       return; // frente em pausa/chuva: mantém registro na Central sem gerar fadiga sonora
     }
 
@@ -3762,8 +3854,7 @@
         mostrarAviso('Vários alertas ao mesmo tempo: a voz avisa os ' + (Number(cfg.maxPorCiclo) || 4) + ' primeiros e resume o restante — todos os cartões ficam visíveis.', 'info');
       }, 250);
     }
-    renderAtivos();
-    renderCabecalho();
+    solicitarRenderPosEmissao();
   }
 
   /* Resumo falado dos alertas que excederam o limite de voz da rajada. */
@@ -7117,12 +7208,15 @@
   }
 
   function atualizarCronometrosSla(ts = agora()) {
-    document.querySelectorAll('.a-sla[data-sla-inicio]').forEach((sp) => {
+    const spans = document.querySelectorAll('.a-sla[data-sla-inicio]');
+    if (!spans.length) return;
+    spans.forEach((sp) => {
       const ini = Number(sp.dataset.slaInicio) || ts;
       const sev = Number(sp.dataset.slaSev) || 1;
       const info = classeSla(ini, sev, ts);
-      sp.className = 'a-sla ' + info.cls;
-      sp.textContent = info.txt;
+      const novaCls = 'a-sla ' + info.cls;
+      if (sp.className !== novaCls) sp.className = novaCls;
+      if (sp.textContent !== info.txt) sp.textContent = info.txt;
     });
   }
 
@@ -7314,7 +7408,14 @@
       el.contFrentes.textContent = String(ultimoResumoCtt.frentes.length);
     }
     if (el.contComboio) {
-      el.contComboio.textContent = String(filaComboio().resumo.totalFila);
+      const agoraComb = agora();
+      const abaCombAberta = el.comboio && !el.comboio.classList.contains('hide');
+      if (abaCombAberta || ultimoComboioContTs === 0 || agoraComb - ultimoComboioContTs >= 5000) {
+        ultimoComboioContTs = agoraComb;
+        ultimoComboioContVal = filaComboio().resumo.totalFila;
+      }
+      const txtComb = String(ultimoComboioContVal);
+      if (el.contComboio.textContent !== txtComb) el.contComboio.textContent = txtComb;
     }
     const s = Math.max(0, Math.round((proximo - agora()) / 1000));
     if (el.proximo) el.proximo.textContent = estado.ligado ? `próxima leitura em ${s}s` : 'central desligada';
@@ -7788,7 +7889,11 @@
           cfg.intervaloSeg + 's e os eventos do mapa em tempo real.</span></div>';
       }
     }
-    for (const a of lista) el.ativos.appendChild(card(a, true, 'central'));
+    if (lista.length) {
+      const frag = document.createDocumentFragment();
+      for (const a of lista) frag.appendChild(card(a, true, 'central'));
+      el.ativos.appendChild(frag);
+    }
     podarEncerradosRecentes(ts);
     const listaEncerrados = [...encerradosRecentes.values()]
       .filter((enc) => correspondeBuscaCentral([
@@ -9735,6 +9840,7 @@
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') {
           escondidoEm = agora();
+          flushHistSuave();
           sincronizarAudioSentinela();
           return;
         }

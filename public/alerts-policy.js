@@ -243,14 +243,23 @@
 
   function caminhaoNoAguarde(e) {
     if (!ehCaminhaoCanavieiro(e) || String(e.ativo || 'T').toUpperCase() === 'F') return false;
-    var p = paradaImprodutiva(e);
-    if (p && (p.id === 'aguardandoCarregamento' || p.id === 'filaUnica')) return true;
-    var op = norm(e.operacao || e.descOperacao || '').replace(/^\d+\s*-\s*/, '').trim();
-    if (!op) return false;
-    if (/\b(?:muda|balanca|descarg\w*|descarreg\w*|industria|patio|insumo|adubo|agua|pipa|comboio|mecan\w*|oficina)\b/.test(op)) {
+    var codOp = String(e.cdOperacao == null ? '' : e.cdOperacao).trim();
+    var opBruta = String(e.operacao || e.descOperacao || '').trim();
+    if (!codOp) {
+      var mCod = /^\s*(\d+)\s*[-–]/.exec(opBruta);
+      if (mCod) codOp = mCod[1];
+    }
+    var op = norm(opBruta).replace(/^\d+\s*[-–]\s*/, '').replace(/[._\-\/]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (op && /\b(?:muda|balanca|descarg\w*|descarreg\w*|industria|patio|insumo|adubo|agua|pipa|comboio|mecan\w*|oficina|manutenc\w*|refeic\w*|troca\s+de\s+turno)\b/.test(op)) {
       return false;
     }
-    return /^(?:ag(?:uardando|uard)?\s+(?:carreg\w*|transb\w*|colh\w*|manobra|vez|fila)|fila\s+(?:unica|carreg\w*|frente|caminh\w*))/.test(op);
+    if (codOp === '908' || codOp === '920') return true;
+    var p = paradaImprodutiva(e);
+    if (p && (p.id === 'aguardandoCarregamento' || p.id === 'filaUnica' || p.id === 'aguardManobraTransbordo' || p.id === 'aguardBasculamento' || p.id === 'agSequencTrabalho')) {
+      return true;
+    }
+    if (!op) return false;
+    return /^(?:(?:no\s+)?aguarde\b|ag(?:uardando|uard)?\s+(?:carreg\w*|transb\w*|colh\w*|manobra|vez|fila|frente|entrada|area|sequenc\w*|liber\w*|caminh\w*)|fila\s+(?:unica|carreg\w*|frente|caminh\w*)|espera\s+(?:de\s+)?carreg\w*)/.test(op);
   }
 
   /* Paradas improdutivas de maior impacto (ranking SGPA 23/10–22/11/2026). */
