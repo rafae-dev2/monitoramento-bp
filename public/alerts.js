@@ -1363,13 +1363,19 @@
   function processarQuadros(itens) {
     if (!cfg.ativo) return;
     const lista = Array.isArray(itens) ? itens : [];
-    for (const q of lista) {
-      if (!q || !q.cdEquipamento) continue;
-      if (q.type === 'alarme') {
-        quadroAlarme(q);
-        continue;
-      }
-      const id = String(q.cdEquipamento);
+    if (!lista.length) return;
+    const eraLote = emLoteEspelho;
+    emLoteEspelho = true;
+    let houveMonitoramento = false;
+    try {
+      for (const q of lista) {
+        if (!q || !q.cdEquipamento) continue;
+        if (q.type === 'alarme') {
+          quadroAlarme(q);
+          continue;
+        }
+        houveMonitoramento = true;
+        const id = String(q.cdEquipamento);
       const existente = frota.get(id) || {};
       const frenteAtual = frenteDoRegistro(q, existente, false);
       const grupoAtual = grupoDoRegistro(q, existente);
@@ -1457,31 +1463,41 @@
         avaliacaoSoTempo = avaliacaoAnterior;
       }
     }
-    // Avalia o 905 após consolidar o lote inteiro para não dispará-lo antes de
-    // processar o caminhão da mesma frente que veio no mesmo quadro do stream.
-    const tsAguardando = agora();
-    atualizarFrentesInferidas(tsAguardando);
-    const observacaoAnterior = observacaoEmAvaliacao;
-    const avaliacaoAnterior = avaliacaoSoTempo;
-    try {
-      avaliacaoSoTempo = false;
-      for (const e of frota.values()) {
-        if (!dentroDoEscopo(e)) continue;
-        observacaoEmAvaliacao = e.ultimaObservacaoFonte || (Number(e.tsEquipamento) > 0
-          ? `sgpa:${Number(e.tsEquipamento)}`
-          : `quadro:${Number(e.vistoEm) || 0}:${e.id}`);
-        if (ehCaminhaoAguardandoCarregamento(e)) regraParada(e, tsAguardando);
-        const stCaminhao = estados.get(e.id + '|aguardandoCaminhao');
-        const stBasculamento = estados.get(e.id + '|aguardandoBasculamento');
-        const stFrenteDividida = estados.get(e.id + '|frenteDividida');
-        if (policy.frenteDividida(e) || stFrenteDividida) regraFrenteDividida(e, tsAguardando);
-        if (policy.aguardandoCaminhao(e) || stCaminhao || stBasculamento) regraAguardandoCaminhao(e, tsAguardando);
+      // Avalia o 905 após consolidar o lote inteiro somente quando houve quadros de monitoramento
+      // (evita varrer 250+ máquinas toda vez que chega um quadro isolado de alarme).
+      if (houveMonitoramento) {
+        const tsAguardando = agora();
+        atualizarFrentesInferidas(tsAguardando);
+        const observacaoAnterior = observacaoEmAvaliacao;
+        const avaliacaoAnterior = avaliacaoSoTempo;
+        try {
+          avaliacaoSoTempo = false;
+          for (const e of frota.values()) {
+            if (!dentroDoEscopo(e)) continue;
+            observacaoEmAvaliacao = e.ultimaObservacaoFonte || (Number(e.tsEquipamento) > 0
+              ? `sgpa:${Number(e.tsEquipamento)}`
+              : `quadro:${Number(e.vistoEm) || 0}:${e.id}`);
+            if (ehCaminhaoAguardandoCarregamento(e)) regraParada(e, tsAguardando);
+            const stCaminhao = estados.get(e.id + '|aguardandoCaminhao');
+            const stBasculamento = estados.get(e.id + '|aguardandoBasculamento');
+            const stFrenteDividida = estados.get(e.id + '|frenteDividida');
+            if (policy.frenteDividida(e) || stFrenteDividida) regraFrenteDividida(e, tsAguardando);
+            if (policy.aguardandoCaminhao(e) || stCaminhao || stBasculamento) regraAguardandoCaminhao(e, tsAguardando);
+          }
+        } finally {
+          observacaoEmAvaliacao = observacaoAnterior;
+          avaliacaoSoTempo = avaliacaoAnterior;
+        }
       }
+      estado.quadros += lista.length;
     } finally {
-      observacaoEmAvaliacao = observacaoAnterior;
-      avaliacaoSoTempo = avaliacaoAnterior;
+      emLoteEspelho = eraLote;
+      if (!eraLote && renderLotePendente) {
+        renderLotePendente = false;
+        renderAtivos();
+        renderCabecalho();
+      }
     }
-    estado.quadros += lista.length;
   }
 
   /* quadro de alarme do stream: é o que desenha o halo pulsante no mapa */
@@ -1602,9 +1618,8 @@
     } else {
       atualizarToastEncerrado(encerrado);
     }
-    if (!emLoteEspelho && opcoes.silencioso !== true) {
-      renderAtivos();
-      renderCabecalho();
+    if (opcoes.silencioso !== true) {
+      solicitarRenderPosEmissao();
     }
     return encerrado;
   }
@@ -7857,8 +7872,15 @@
     }
   }
 
-  function renderAtivos() {
+  function renderAtivos(forcar = false) {
     if (!el.ativos) return;
+    // Enquanto o painel lateral está fechado (usuário navegando no mapa), atualiza só contadores
+    // e evita destruir/recriar centenas de nós DOM invisíveis na chegada de cada alerta.
+    if (!forcar && el.painel && el.painel.classList.contains('hide') && typeof window.__test === 'undefined') {
+      if (el.contAtivos) el.contAtivos.textContent = String(ativos.size);
+      if (el.contHist) el.contHist.textContent = String(hist.length);
+      return;
+    }
     const ts = agora();
     const baseBusca = [...ativos.values()].filter((a) => correspondeBuscaCentral([
       a.numero, a.classe, setorDoAlerta(a), a.e && a.e.id, a.e && a.e.nome, a.e && a.e.tipo,

@@ -170,7 +170,7 @@ function escoar(imediato = false) {
     const itens = caixa;
     caixa = [];
     self.postMessage({ type: 'quadros', itens });
-  }, 90);
+  }, 450);
 }
 
 function finalizarBuffer() {
