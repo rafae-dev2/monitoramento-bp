@@ -1416,6 +1416,17 @@
       if (q.fgTpAlerta !== undefined) e.fgTpAlerta = String(q.fgTpAlerta);
       if (q.vlDirecao !== undefined) e.direcao = num(q.vlDirecao);
       if (q.horimetro !== undefined) e.horimetro = q.horimetro;
+      if (q.cdFazenda !== undefined && q.cdFazenda !== null) e.cdFazenda = String(q.cdFazenda).trim();
+      if (q.descFazenda || q.nmFazenda || q.descFundo) {
+        e.descFazenda = String(q.descFazenda || q.nmFazenda || q.descFundo).trim();
+      }
+      if (q.cdFazenda !== undefined || q.cdZona !== undefined || q.cdTalhao !== undefined) {
+        const localQ = [q.cdFazenda, q.cdZona, q.cdTalhao]
+          .map((v) => (v && String(v) !== '0' ? String(v) : ''))
+          .filter(Boolean)
+          .join(' / ');
+        if (localQ) e.local = localQ;
+      }
       e.ativo = String(q.fgMonitoramentoAtivo || e.ativo || 'T');
       if (q.deleted === true) {
         frota.delete(e.id);
@@ -1706,6 +1717,10 @@
       e.motor = String(row.vlEd1 || '0') === '1';
       e.atraso = segundosAtraso(row.vlTempoSemComunicacao);
       e.ativo = row.fgMonitoramentoAtivo || e.ativo;
+      e.cdFazenda = row.cdFazenda != null && String(row.cdFazenda).trim() !== '' && String(row.cdFazenda).trim() !== '0'
+        ? String(row.cdFazenda).trim()
+        : (row.cdFundo != null && String(row.cdFundo).trim() !== '' && String(row.cdFundo).trim() !== '0' ? String(row.cdFundo).trim() : '');
+      e.descFazenda = String(row.descFazenda || row.nmFazenda || row.descFundo || '').trim();
       e.local = [row.cdFazenda, row.cdZona, row.cdTalhao]
         .map((v) => (v && String(v) !== '0' ? String(v) : ''))
         .filter(Boolean)
@@ -3485,10 +3500,19 @@
     }
     if (a.descOperacao) e.operacao = String(a.descOperacao);
     if (a.cdOperacao != null && String(a.cdOperacao).trim() !== '') e.cdOperacao = String(a.cdOperacao).trim();
+    if (a.cdFazenda != null && String(a.cdFazenda).trim() !== '' && String(a.cdFazenda).trim() !== '0') e.cdFazenda = String(a.cdFazenda).trim();
+    if (a.descFazenda || a.nmFazenda || a.descFundo) e.descFazenda = String(a.descFazenda || a.nmFazenda || a.descFundo).trim();
     const nomeAlarme = a.descTpAlarme || a.descAlarme || nomeTipo(codigo);
     if (
       (codigo === '10700' || codigo === '11500' || /\babast.*(?:motor\s*ligado|desligar\s*o?\s*motor)|\babast_ins_(?:ml|desligar_motor)/i.test(nomeAlarme)) &&
       policy.ehAbastecimentoAguaBombeiro(e)
+    ) {
+      fecharOficial(id, codigo);
+      return;
+    }
+    if (
+      (codigo === '964' || /\bag(?:uardando|uard)?\.?\s*sequenc/i.test(policy.norm(nomeAlarme).replace(/[._\-\/]+/g, ' '))) &&
+      policy.dentroDaUsinaFundo25(e)
     ) {
       fecharOficial(id, codigo);
       return;

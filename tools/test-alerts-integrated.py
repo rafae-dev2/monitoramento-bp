@@ -1528,7 +1528,7 @@ with sync_playwright() as pw:
       __test.aplicarTelemetria([
         { cdEquipamento: 'TR-TURNO', descEquipamento: '3201 - Trator', descTpEquipamento: 'TRATOR', descFrente: 'Frente 1', cdOperacao: 925, descOperacao: '925 - Troca de Turno', vlVelocidade: 0, vlParametro4: 0, vlEd1: '0', vlTempoSemComunicacao: '0 DIA(S) 00:00:03', fgMonitoramentoAtivo: 'T', dtHrLocal: iso51 },
       ]);
-      __test.avaliarFrota(ts51 + 20 * 60_000, 'tempo');
+      __test.avaliarFrota(ts51 + 3 * 60_000, 'tempo');
       __test.espelharAlarmes([
         { cdEquipamento: 'TR-TURNO', cdId: 'TURNO-REST-1', cdTpAlarme: 2849, descTpAlarme: 'TROCA DE TURNO', fgOnline: true },
         { cdEquipamento: 'TR-TURNO', cdId: 'TURNO-REST-2', cdTpAlarme: 2851, descTpAlarme: 'TROCA DE TURNO EXCEDIDA', fgOnline: true },
@@ -2323,10 +2323,53 @@ with sync_playwright() as pw:
     }""")
     print('OK: v6.7.0 Radar 20s, Pico Preservado, Baixa Imediata, Bandeja Recém-Normalizados, Guarda Anti-Cobrança em Vão e Fila de Voz Anti-Atraso validados')
 
+    # Regra Operacional: Troca de Turno excedida (> 5 min) para todos os equipamentos (ex.: caminhão 4620)
+    # e Aguardando Sequência suprimido dentro da Usina (Fundo 25), alarmando somente fora da usina
+    page.evaluate("""() => {
+      __test.reset();
+      __test.capturarFalas();
+      MonitoramentoAlertas.configurar({ ativo: true, voz: true, popup: true, som: false, vibrar: false, notificacao: false, somenteCriticos: false });
+      const t0 = Date.now();
+      const iso0 = new Date(t0).toISOString();
+      __test.aplicarTelemetria([
+        { cdEquipamento: 'CAM-4620', descEquipamento: '4620 - Caminhão Canavieiro', descTpEquipamento: 'CAMINHAO CANAVIEIRO', descGrupoEquipamento: 'CAMINHÕES CANAVIEIROS', descFrente: 'Frente 2', cdOperacao: 925, descOperacao: '925 - Troca de Turno', vlVelocidade: 0, vlParametro4: 0, vlEd1: '0', cdFazenda: '18', vlTempoSemComunicacao: '0 DIA(S) 00:00:05', fgMonitoramentoAtivo: 'T', dtHrLocal: iso0 },
+        { cdEquipamento: 'TR-3209', descEquipamento: '3209 - Trator Transbordo', descTpEquipamento: 'TRATOR', descFrente: 'Frente 1', cdOperacao: 925, descOperacao: '925 - Troca de Turno', vlVelocidade: 0, vlParametro4: 0, vlEd1: '0', cdFazenda: '18', vlTempoSemComunicacao: '0 DIA(S) 00:00:05', fgMonitoramentoAtivo: 'T', dtHrLocal: iso0 },
+        { cdEquipamento: 'SEQ-USINA', descEquipamento: '4621 - Caminhão Apoio', descTpEquipamento: 'CAMINHAO APOIO', descFrente: 'Frente 1', cdOperacao: 964, descOperacao: '964 - Ag. Sequenc. de Trabalho', vlVelocidade: 0, vlParametro4: 0, vlEd1: '0', cdFazenda: '25', descFazenda: 'USINA', vlTempoSemComunicacao: '0 DIA(S) 00:00:05', fgMonitoramentoAtivo: 'T', dtHrLocal: iso0 },
+        { cdEquipamento: 'SEQ-FAZENDA', descEquipamento: '4622 - Caminhão Apoio', descTpEquipamento: 'CAMINHAO APOIO', descFrente: 'Frente 3', cdOperacao: 964, descOperacao: '964 - Ag. Sequenc. de Trabalho', vlVelocidade: 0, vlParametro4: 0, vlEd1: '0', cdFazenda: '42', descFazenda: 'FAZENDA SANTA LUZIA', vlTempoSemComunicacao: '0 DIA(S) 00:00:05', fgMonitoramentoAtivo: 'T', dtHrLocal: iso0 },
+      ]);
+      __test.avaliarFrota(t0, 'lotes');
+
+      // 4 minutos em troca de turno: ainda não dispara
+      __test.avaliarFrota(t0 + 4 * 60_000, 'tempo');
+      if (MonitoramentoAlertas.ativos().some(a => a.paradaId === 'trocaDeTurno')) {
+        throw new Error('Troca de turno não deve alarmar antes de 5 minutos');
+      }
+
+      // 6 minutos em troca de turno: dispara para caminhão 4620 e trator 3209
+      __test.avaliarFrota(t0 + 6 * 60_000, 'tempo');
+      const ativosTroca = MonitoramentoAlertas.ativos().filter(a => a.paradaId === 'trocaDeTurno');
+      if (ativosTroca.length !== 2 || !ativosTroca.some(a => a.numero === '4620') || !ativosTroca.some(a => a.numero === '3209')) {
+        throw new Error('Troca de turno > 5 min deveria alarmar todos os equipamentos (4620 e 3209): ' + JSON.stringify(ativosTroca));
+      }
+      const falasTroca = __test.falasCapturadas();
+      if (!falasTroca.some(f => f.includes('quatro seis dois zero') && f.includes('Troca de turno excedida'))) {
+        throw new Error('Fala da troca de turno excedida do caminhão 4620 não foi emitida: ' + JSON.stringify(falasTroca));
+      }
+
+      // 25 minutos em Aguardando Sequência: Fundo 25 (Usina) NÃO alarma; Fazenda 42 alarma normalmente
+      __test.avaliarFrota(t0 + 25 * 60_000, 'tempo');
+      const ativosSeq = MonitoramentoAlertas.ativos().filter(a => a.paradaId === 'agSequencTrabalho');
+      if (ativosSeq.length !== 1 || ativosSeq[0].numero !== '4622') {
+        throw new Error('Aguardando Sequência deveria alarmar apenas fora da Usina (Fundo 25 ignorado): ' + JSON.stringify(ativosSeq));
+      }
+      __test.restaurarFalas();
+    }""")
+    print('OK: Troca de Turno excedida (> 5 min, ex.: caminhão 4620) e Aguardando Sequência ignorado na Usina (Fundo 25) validados')
+
     assert not errors, errors
     assert not any(m=='POST' for m,u in requests), 'Teste tentou POST'
     assert not any('sgpa-solinftec' in u or 'supabase' in u or 'netlify' in u for m,u in requests), 'Teste tentou rede produção'
     print('OK: zero erros JavaScript, nenhuma rede ou escrita de produção')
     browser.close()
-    print(f'Testes integrados passaram: {len(result)+25} grupos de verificações.')
+    print(f'Testes integrados passaram: {len(result)+26} grupos de verificações.')
 

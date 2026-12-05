@@ -260,7 +260,8 @@
     { id: 'aguardManobraTransbordo', nome: 'Aguardando manobra de transbordo', min: 5, re: /^ag(?:uardando|uard)? manobra (?:de )?transbordo/ },
     { id: 'filaUnica', nome: 'Fila única (transbordo)', min: 20, re: /^fila unica/ },
     { id: 'aguardandoCarregamento', nome: 'Aguardando carregamento (caminhão)', min: 30, re: /^ag(?:uardando|uard)? carreg/ },
-    { id: 'agSequencTrabalho', nome: 'Ag. sequência de trabalho', min: 20, re: /^ag(?:uardando|uard)? sequenc/ },
+    { id: 'agSequencTrabalho', nome: 'Ag. sequência de trabalho', min: 20, codigo: '964', re: /^ag(?:uardando|uard)? sequenc/ },
+    { id: 'trocaDeTurno', nome: 'Troca de turno excedida', min: 5, codigo: '925', re: /\btroca\s+(?:de\s+)?turno\b/ },
     { id: 'aguardLiberarTrafego', nome: 'Aguardando liberar tráfego', min: 20, re: /^ag(?:uardando|uard)? liberar trafego/ },
     { id: 'aguardandoColhedoraAlocada', nome: 'Aguardando colhedora alocada', min: 15, re: /^ag(?:uardando|uard)? colhedora alocada/ },
     { id: 'aguardReboqueCaminhao', nome: 'Aguardando reboque do caminhão', min: 15, re: /^ag(?:uardando|uard)? reboque caminhao/ },
@@ -282,6 +283,28 @@
     { id: 'filaBalancaPatio', nome: 'Fila de balança / descarga indústria', min: 25, re: /^(?:fila balanca|balanca entrada|balanca saida|aguard\w* desc\w* (?:na )?industria|apos descarregar cana na mesa)/ },
     { id: 'abastLubrifExcedido', nome: 'Abastecimento / lubrificação excedido', min: 20, re: /^(?:abastecimento(?: de)? (?:insumo|combustivel|diesel|lubrificacao)|lubrificacao\b)/ }
   ];
+  /* Verifica se o equipamento está dentro da Usina (Fundo/Fazenda 25).
+     Quando há código numérico de fazenda/fundo explícito, 25 = Usina e qualquer outro código = fora da usina. */
+  function dentroDaUsinaFundo25(e) {
+    if (!e || typeof e !== 'object') return false;
+    var codBruto = e.cdFazenda != null && String(e.cdFazenda).trim() !== '' && String(e.cdFazenda).trim() !== '0'
+      ? String(e.cdFazenda).trim()
+      : (e.cdFundo != null && String(e.cdFundo).trim() !== '' && String(e.cdFundo).trim() !== '0' ? String(e.cdFundo).trim() : '');
+    if (!codBruto && e.local) {
+      var mLocal = /^\s*0*(\d+)\s*(?:\/|-|$)/.exec(String(e.local));
+      if (mLocal && mLocal[1] !== '0') codBruto = mLocal[1];
+    }
+    if (codBruto) {
+      var codLimpo = codBruto.replace(/^0+(?=\d)/, '');
+      return codLimpo === '25';
+    }
+    var txtLocal = norm([e.descFazenda, e.nmFazenda, e.descFundo, e.descLocal, e.local].filter(Boolean).join(' '))
+      .replace(/[._\-\/]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!txtLocal) return false;
+    return /\b(?:fundo\s*0*25|fazenda\s*0*25|usina|patio\s*(?:da\s*)?usina|industria)\b/.test(txtLocal);
+  }
   function paradaImprodutiva(e) {
     if (!e || typeof e !== 'object') return null;
     var operacao = e.operacao;
@@ -293,7 +316,11 @@
     var t = norm(bruto).replace(/^\d+\s*-\s*/, '').replace(/[._\-\/]+/g, ' ').replace(/\s+/g, ' ').trim();
     for (var i = 0; i < PARADAS.length; i += 1) {
       var p = PARADAS[i];
-      if ((p.codigo && cod === p.codigo) || p.re.test(t)) return p;
+      if ((p.codigo && cod === p.codigo) || p.re.test(t)) {
+        // Aguardando sequência só alarma fora da usina (em outros fundos/fazendas); dentro da Usina (Fundo 25) não alarma.
+        if (p.id === 'agSequencTrabalho' && dentroDaUsinaFundo25(e)) return null;
+        return p;
+      }
     }
     return null;
   }
@@ -438,7 +465,8 @@
     var item = isObject(alert) ? alert : {};
     var code = codeFromAlert(item);
     var descTurno = item.nomeAlarme || item.descricao || item.texto || '';
-    if (norm(item.regra || item.categoria) === 'turno' || alarmeTrocaDeTurno(code, descTurno)) return false;
+    var ehParadaTrocaTurnoExcedida = item.regra === 'paradaImprodutiva' && item.paradaId === 'trocaDeTurno';
+    if (!ehParadaTrocaTurnoExcedida && (norm(item.regra || item.categoria) === 'turno' || alarmeTrocaDeTurno(code, descTurno))) return false;
     var selectedCategory = !item.regra && !item.categoria && !code && aguardandoCaminhao(eventFor(item)) ? 'aguardandoCaminhao' : categoryFromAlert(item);
     var enabledByCategory = normalized.notificarCategorias[selectedCategory] !== false;
     var enabledByType = !code || normalized.tiposNotificacao[code] !== false;
@@ -2365,6 +2393,7 @@
       aguardandoColhedoraAlocada: { codigo: '985', descricao: 'Aguardando Colhedora Alocada', erro: 'Nenhum' },
       aguardManobraTransbordo: { codigo: '971', descricao: 'Aguardando Manobra de Transbordo', erro: 'Nenhum' },
       agSequencTrabalho: { codigo: '964', descricao: 'Ag. Sequenc. de Trabalho', erro: 'Nenhum' },
+      trocaDeTurno: { codigo: '925', descricao: 'Troca de Turno', erro: 'Erro Operacional' },
       aguardLiberarTrafego: { codigo: '966', descricao: 'Aguard Liberar Trafego', erro: 'Nenhum' },
       aguardReboqueCaminhao: { codigo: '961', descricao: 'Aguard.Reboque Caminhão', erro: 'Nenhum' },
       aguardBasculamento: { codigo: '969', descricao: 'Aguard Bascul Transbo', erro: 'Nenhum' },
@@ -2974,6 +3003,7 @@
     FRENTES_PADRAO_USINA: FRENTES_PADRAO_USINA,
     PRESETS_OFICIAIS: PRESETS_OFICIAIS,
     paradaImprodutiva: paradaImprodutiva,
+    dentroDaUsinaFundo25: dentroDaUsinaFundo25,
     limiteParada: limiteParada,
     liderFrente: liderFrente,
     aplicarGlossario: aplicarGlossario,

@@ -344,7 +344,7 @@ assert.equal(policy.interpretarComandoCoa('fixar painel').acao, 'fixar');
 assert.equal(policy.CATEGORIAS.length, 23);
 assert.equal(policy.CATEGORIAS.includes('turno'), false);
 assert.equal(policy.CATEGORIAS.includes('qualidadeColheita'), false);
-assert.equal(policy.PARADAS.length, 26);
+assert.equal(policy.PARADAS.length, 27);
 assert.equal(policy.ehAlertaSeguranca('abastecimentoMotorLigado'), true);
 assert.equal(policy.ehAlertaSeguranca('chaveGeralLigada'), false);
 assert.equal(policy.paradaImprodutiva({ operacao: '3520 - Troca de Facas' }).id, 'trocaFacas');
@@ -688,6 +688,27 @@ assert.equal(
   policy.paraFoneticaVoz('A caminhão Vinhaça quatro quatro dois zero está sem apontamento. Verificar situação da caminhão Vinhaça na caminhão Vinhaça.'),
   'O caminhão Vinhaça quatro quatro dois zero está sem apontamento. Verificar situação do caminhão Vinhaça no caminhão Vinhaça.'
 );
+
+// Troca de Turno excedida (> 5 min) para todos os equipamentos + Aguardando Sequência ignorado na Usina (Fundo 25)
+const pTroca = policy.paradaImprodutiva({ cdOperacao: '925', operacao: '925 - Troca de Turno' });
+assert.ok(pTroca && pTroca.id === 'trocaDeTurno' && pTroca.min === 5, '925 - Troca de Turno deve ser parada improdutiva com limite de 5 minutos');
+assert.equal(
+  policy.notificar({}, { regra: 'paradaImprodutiva', paradaId: 'trocaDeTurno', texto: 'Troca de turno excedida há 20 minutos' }),
+  true,
+  'alerta de troca de turno excedida (>5min) deve notificar normalmente'
+);
+assert.equal(policy.dentroDaUsinaFundo25({ cdFazenda: '25' }), true);
+assert.equal(policy.dentroDaUsinaFundo25({ cdFazenda: '025' }), true);
+assert.equal(policy.dentroDaUsinaFundo25({ local: '25 / 01 / 04' }), true);
+assert.equal(policy.dentroDaUsinaFundo25({ descFazenda: 'USINA BRANCO PERES' }), true);
+assert.equal(policy.dentroDaUsinaFundo25({ cdFazenda: '18', descFazenda: 'Fazenda Boa Esperança' }), false);
+assert.equal(
+  policy.paradaImprodutiva({ cdOperacao: '964', operacao: '964 - Ag. Sequenc. de Trabalho', cdFazenda: '25', local: '25 / 01' }),
+  null,
+  'Aguardando Sequência dentro da Usina (Fundo 25) não deve alarmar'
+);
+const pSeqFora = policy.paradaImprodutiva({ cdOperacao: '964', operacao: '964 - Ag. Sequenc. de Trabalho', cdFazenda: '18', local: '18 / 04' });
+assert.ok(pSeqFora && pSeqFora.id === 'agSequencTrabalho', 'Aguardando Sequência fora da Usina (outro fundo/fazenda) deve alarmar normalmente');
 
 console.log('test-alerts-policy: contrato integrado e inteligência COA v3.0 + v4.0 + v5.0 + v5.1 + v5.2 + v6.0 + v6.1 + v6.2 + v6.4 + v6.5 + v6.7 passaram.');
 
