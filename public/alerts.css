@@ -655,9 +655,9 @@ button.mudo {
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-gutter: stable;
   scroll-behavior: auto;
   pointer-events: none;
+  contain: layout style;
 }
 
 #toasts > .alerta,

@@ -1926,7 +1926,13 @@
     renderCabecalho();
   }
 
+  let ultimoFrentesInferidasTs = 0;
+
   function atualizarFrentesInferidas(ts = agora()) {
+    if (typeof window.__test === 'undefined' && ultimoFrentesInferidasTs > 0 && Math.abs(ts - ultimoFrentesInferidasTs) < 1500) {
+      return;
+    }
+    ultimoFrentesInferidasTs = ts;
     const referencias = [];
     for (const e of frota.values()) {
       const frente = frenteConhecida(e.frente) || frenteConhecida(e.grupoEquipamento);
@@ -2044,6 +2050,13 @@
   let avaliacaoSoTempo = false;
   let observacaoEmAvaliacao = null;
 
+  function cederMainThread() {
+    if (typeof scheduler !== 'undefined' && typeof scheduler.yield === 'function') {
+      return scheduler.yield();
+    }
+    return new Promise((resolve) => setTimeout(resolve, 0));
+  }
+
   async function ciclo() {
     nCiclo++;
     clearTimeout(timer);
@@ -2095,8 +2108,13 @@
       if (telemetriaOK) {
         aplicarTelemetria(resultados[0].value);
         telemetriaNova = true;
+        // Cede a main thread para manter mouse/pan/zoom do mapa fluindo a 60fps
+        if (typeof window.__test === 'undefined') await cederMainThread();
       }
-      if (cfg.espelharServidor && alarmesOK) espelharAlarmes(resultados[1].value);
+      if (cfg.espelharServidor && alarmesOK) {
+        espelharAlarmes(resultados[1].value);
+        if (typeof window.__test === 'undefined') await cederMainThread();
+      }
       if (telemetriaOK || (cfg.espelharServidor && alarmesOK)) {
         marcarComunicacaoSgpa(agora());
       }
@@ -4137,6 +4155,9 @@
     writeStr(36, 'data');
     view.setUint32(40, len, true);
     for (let i = 0; i < len; i++) wav[44 + i] = bin.charCodeAt(i);
+    if (typeof Blob !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      return URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }));
+    }
     let out = '';
     const chunk = 8192;
     for (let i = 0; i < wav.length; i += chunk) {
@@ -4209,7 +4230,13 @@
     if (!dataUrl) throw new Error('Áudio Gemini indisponível');
     if (cacheAudioGemini.size >= 45) {
       const primeira = cacheAudioGemini.keys().next().value;
-      if (primeira !== undefined) cacheAudioGemini.delete(primeira);
+      if (primeira !== undefined) {
+        const antigo = cacheAudioGemini.get(primeira);
+        if (typeof antigo === 'string' && antigo.startsWith('blob:') && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+          try { URL.revokeObjectURL(antigo); } catch {}
+        }
+        cacheAudioGemini.delete(primeira);
+      }
     }
     cacheAudioGemini.set(chaveCache, dataUrl);
     return dataUrl;
@@ -4467,7 +4494,11 @@
       fila.push(item);
     }
     atualizarJanelaFlutuante();
-    descargarFila();
+    if (typeof window.__test === 'undefined') {
+      setTimeout(descargarFila, 0);
+    } else {
+      descargarFila();
+    }
   }
 
   let timerVozNativa = null;
@@ -6323,6 +6354,11 @@
       $('cfg-limpar-key').onclick = () => {
         salvarChaveGeminiLocal('');
         if ($('cfg-gemini-key')) $('cfg-gemini-key').value = '';
+        for (const u of cacheAudioGemini.values()) {
+          if (typeof u === 'string' && u.startsWith('blob:') && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+            try { URL.revokeObjectURL(u); } catch {}
+          }
+        }
         cacheAudioGemini.clear();
         atualizarStatusGeminiUi();
         mostrarAviso('Chave Gemini local removida deste aparelho.', 'info');
@@ -8053,7 +8089,7 @@
   }
 
   function rolarToastMaisNovo() {
-    if (!el.toasts) return;
+    if (!el.toasts || el.toasts.children.length < 4) return;
     requestAnimationFrame(() => {
       if (el.toasts) el.toasts.scrollTop = -el.toasts.scrollHeight;
     });
