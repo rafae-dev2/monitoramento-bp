@@ -5,147 +5,131 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const trackerMod = require('../public/vinhaca-tracker.js');
 
-test('filtragem estrita de grupos: aceita apenas Transporte de Vinhaça e Tratores Aplicadores de Vinhaça (bloqueia bombeiro TPL e outros grupos)', () => {
-  // Caminhões válidos (Grupo Transporte de Vinhaça)
-  assert.equal(trackerMod.ehCaminhaoVinhaca({
-    numero: '4412', nome: '4412 - Scania R540', tipo: 'CAMINHAO TANQUE', grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
-  }), true);
-  assert.equal(trackerMod.ehCaminhaoVinhaca({
-    numero: '4415', nome: '4415 - Caminhão Vinhaça', tipo: 'CAMINHAO APOIO', grupoEquipamento: 'CAMINHÕES VINHAÇA',
-  }), true);
+test('tratores aplicadores de Vinhaça são EXCLUSIVAMENTE 32268, 32270 e 32271 (bloqueia caminhão 4574 e bombeiros TPL)', () => {
+  // Os 3 tratores oficiais de Vinhaça Localizada
+  assert.equal(trackerMod.ehTratorVinhaca({ numero: '32268', tipo: 'TRATOR DE PNEU LEVE' }), true);
+  assert.equal(trackerMod.ehTratorVinhaca({ numero: '32270', tipo: 'TRATOR DE PNEU' }), true);
+  assert.equal(trackerMod.ehTratorVinhaca({ numero: '32271', tipo: 'TRATOR DE PNEU' }), true);
 
-  // Caminhões de outros grupos NÃO podem entrar no Transporte de Vinhaça
+  // Caminhão 4574 (reportado no print real) e bombeiros TPL NUNCA entram como Trator T8!
+  assert.equal(trackerMod.ehTratorVinhaca({
+    numero: '4574', nome: '4574 - Caminhão Apoio', tipo: 'TRATOR DE PNEU LEVE', grupoEquipamento: 'VINHAÇA LOCALIZADA',
+  }), false);
+  assert.equal(trackerMod.ehTratorVinhaca({
+    numero: '9915', nome: '9915 - Bombeiro 01', tipo: 'TRATOR DE PNEU LEVE', grupoEquipamento: 'CAMINHÕES BOMBEIROS',
+  }), false);
+  assert.equal(trackerMod.ehTratorVinhaca({
+    numero: '3100', nome: '3100 - Trator Plantio', tipo: 'TRATOR DE PNEU', grupoEquipamento: 'TRATORES',
+  }), false);
+
+  // Caminhões válidos do grupo Transporte de Vinhaça
+  assert.equal(trackerMod.ehCaminhaoVinhaca({
+    numero: '4608', nome: '4608 - Scania Vinhaça', tipo: 'CAMINHAO TANQUE', grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
+  }), true);
   assert.equal(trackerMod.ehCaminhaoVinhaca({
     numero: '4426', nome: '4426 - Caminhão Canavieiro', tipo: 'CAMINHAO CANAVIEIRO', grupoEquipamento: 'CAMINHÕES CANAVIEIROS',
   }), false);
   assert.equal(trackerMod.ehCaminhaoVinhaca({
-    numero: '9915', nome: '9915 - Caminhão Bombeiro', tipo: 'TRATOR DE PNEU LEVE', grupoEquipamento: 'CAMINHÕES BOMBEIROS',
-  }), false);
-  assert.equal(trackerMod.ehCaminhaoVinhaca({
-    numero: '7710', nome: '7710 - Caminhão Pipa', tipo: 'CAMINHAO TANQUE', grupoEquipamento: 'CAMINHÕES PIPA / APOIO',
-  }), false);
-  assert.equal(trackerMod.ehCaminhaoVinhaca({
-    numero: '5510', nome: '5510 - Caminhão Comboio', tipo: 'CAMINHAO COMBOIO', grupoEquipamento: 'CAMINHÕES COMBOIO',
-  }), false);
-
-  // Tratores aplicadores de Vinhaça válidos
-  assert.equal(trackerMod.ehTratorVinhaca({
-    numero: '32270', nome: '32270 - Trator T8', tipo: 'TRATOR DE PNEU LEVE', grupoEquipamento: 'APLICAÇÃO DE VINHAÇA',
-  }), true);
-  assert.equal(trackerMod.ehTratorVinhaca({
-    numero: '32268', nome: '32268 - Trator Vinhaça', tipo: 'TRATOR DE PNEU', grupoEquipamento: 'VINHAÇA LOCALIZADA',
-  }), true);
-
-  // Caminhão bombeiro cadastrado como TPL / TRATOR DE PNEU LEVE NUNCA pode entrar como trator aplicador!
-  assert.equal(trackerMod.ehTratorVinhaca({
-    numero: '9915', nome: '9915 - Bombeiro 01', tipo: 'TRATOR DE PNEU LEVE', grupoEquipamento: 'CAMINHÕES BOMBEIROS',
-    operacao: 'Aplicação de Vinhaça',
-  }), false);
-  assert.equal(trackerMod.ehTratorVinhaca({
-    numero: '9918', nome: '9918 - Caminhão Bombeiro', tipo: 'TPL', grupoEquipamento: 'BOMBEIRO',
-  }), false);
-
-  // Outros tratores (plantio, preparo, soja, colheita) NÃO podem entrar como aplicador de vinhaça
-  assert.equal(trackerMod.ehTratorVinhaca({
-    numero: '3100', nome: '3100 - Trator Plantio', tipo: 'TRATOR DE PNEU LEVE', grupoEquipamento: 'PLANTIO DE SOJA',
-    operacao: 'Plantio Mecânico',
-  }), false);
-  assert.equal(trackerMod.ehTratorVinhaca({
-    numero: '4412', nome: '4412 - Scania Vinhaça', tipo: 'CAMINHAO TANQUE', grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
+    numero: '32271', nome: '32271 - Trator Vinhaça', tipo: 'TRATOR DE PNEU', grupoEquipamento: 'VINHAÇA',
   }), false);
 });
 
-test('ciclo completo de caminhão da Vinhaça (Base Fundo 14 -> Ida -> Fila -> Descarga c/ Fundo & Trator -> Volta -> Fecha Ciclo e abre próximo)', () => {
+test('Usina (Fundo 25) com Chuva (902), Ag. Sequência (964) e Posto de Combustível/Lubrificação (901/906) nunca geram descarga falsa', () => {
   const tracker = trackerMod.criarTracker({ persistir: false });
-  const bombeiroIntrusoTpl = {
-    id: 'BM-9915',
-    numero: '9915',
-    nome: '9915 - Caminhão Bombeiro',
-    tipo: 'TRATOR DE PNEU LEVE',
-    grupoEquipamento: 'CAMINHÕES BOMBEIROS',
-    cdFazenda: '42',
-    descFazenda: 'Fazenda Santa Luzia',
-    operacao: 'Combate a Incêndio',
-    lat: -21.24505,
-    lon: -51.11205,
+  const caminhao4574 = {
+    id: 'EQ-4574', numero: '4574', nome: '4574 - Caminhão', tipo: 'TRATOR DE PNEU LEVE',
+    grupoEquipamento: 'APOIO', cdFazenda: '25', descFazenda: 'USINA', lat: -21.195, lon: -51.072,
   };
-  const trator = {
-    id: 'TR-32270',
-    numero: '32270',
-    nome: '32270 - Trator New Holland T8 Vinhaça',
-    tipo: 'TRATOR DE PNEU LEVE',
-    grupoEquipamento: 'APLICAÇÃO DE VINHAÇA',
-    cdFazenda: '42',
-    descFazenda: 'Fazenda Santa Luzia',
-    operacao: 'Aplicação Vinhaça Localizada',
-    lat: -21.245,
-    lon: -51.112,
+  const c4608 = {
+    id: 'VN-4608', numero: '4608', nome: '4608 - Scania Vinhaça', tipo: 'CAMINHAO TANQUE',
+    grupoEquipamento: 'TRANSPORTE DE VINHAÇA', cdFazenda: '25', descFazenda: 'USINA',
+    operacao: '902 - Chuva - HR', velocidade: 0, lat: -21.195, lon: -51.072,
   };
-  const baseCaminhao = {
-    id: 'VN-4412',
-    numero: '4412',
-    nome: '4412 - Scania R540 Branco Vinhaça 9 Eixos',
-    tipo: 'CAMINHAO TANQUE',
-    grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
-    operador: 'Carlos Henrique',
+  const c4609 = {
+    id: 'VN-4609', numero: '4609', nome: '4609 - Scania Vinhaça', tipo: 'CAMINHAO TANQUE',
+    grupoEquipamento: 'TRANSPORTE DE VINHAÇA', cdFazenda: '25', descFazenda: 'USINA',
+    operacao: '964 - Ag. Sequenc. de Trabalho', velocidade: 0, lat: -21.1951, lon: -51.0721,
+  };
+  const c4610 = {
+    id: 'VN-4610', numero: '4610', nome: '4610 - Scania Vinhaça', tipo: 'CAMINHAO TANQUE',
+    grupoEquipamento: 'TRANSPORTE DE VINHAÇA', cdFazenda: '25', descFazenda: 'USINA',
+    operacao: '901 - Abastecimento', velocidade: 0, lat: -21.1952, lon: -51.0722,
   };
 
   let t = 1_700_000_000_000;
+  let res = tracker.processarFrota([c4608, c4609, c4610, caminhao4574], t);
+  const a4608 = res.ativos.find((x) => x.numero === '4608');
+  const a4609 = res.ativos.find((x) => x.numero === '4609');
+  const a4610 = res.ativos.find((x) => x.numero === '4610');
 
-  // 1) Aguardando carregamento na Base Fundo 14 (4 min)
-  tracker.processarFrota([{ ...baseCaminhao, operacao: '908 - Aguardando Carregamento', cdFazenda: '14', velocidade: 0, lat: -21.201, lon: -51.080 }, bombeiroIntrusoTpl, trator], t);
-  t += 4 * 60_000;
+  assert.equal(a4608.fase, 'na_usina');
+  assert.equal(a4608.emChuva, true);
+  assert.equal(a4608.tratorFrota, '');
+  assert.equal(a4609.fase, 'na_usina');
+  assert.ok(a4609.apontamentoUsina.rotulo.includes('Ag. Sequência'));
+  assert.equal(a4609.tratorFrota, '');
+  assert.equal(a4610.fase, 'posto_combustivel');
+  assert.equal(a4610.postoAtual.codigo, '901');
 
-  // 2) Carregando na Base Fundo 14 (19 min)
-  tracker.processarFrota([{ ...baseCaminhao, operacao: '800 - ABAST VINHACA BASE', cdFazenda: '14', velocidade: 0, lat: -21.201, lon: -51.080 }, bombeiroIntrusoTpl, trator], t);
-  t += 19 * 60_000;
-
-  // 3) Sai da base -> Ida carregado (24 min) — encerra carregamento com 19 min
-  let res = tracker.processarFrota([{ ...baseCaminhao, operacao: '274 - TRANSPORTE DE VINHACA LOCALIZADA', cdFazenda: '14', velocidade: 38, lat: -21.225, lon: -51.095 }, bombeiroIntrusoTpl, trator], t);
-  assert.equal(res.ativos.length, 1, 'somente caminhão do grupo Transporte de Vinhaça entra na lista');
-  assert.equal(res.ativos[0].fase, 'ida_carregado');
-  assert.equal(Math.round(res.ativos[0].temposVivos.aguardando_carregamento / 60_000), 4);
-  assert.equal(Math.round(res.ativos[0].temposVivos.carregando / 60_000), 19);
-  assert.equal(res.ativos[0].carregamentoConcluido, true);
-  t += 24 * 60_000;
-
-  // 4) Chega na roça e pega fila (Aguardando Descarregamento — 8 min)
-  res = tracker.processarFrota([{ ...baseCaminhao, operacao: '992 - Aguard. Descarregamento', cdFazenda: '42', descFazenda: 'Fazenda Santa Luzia', velocidade: 0, lat: -21.246, lon: -51.112 }, bombeiroIntrusoTpl, trator], t);
-  assert.equal(res.ativos[0].fase, 'aguardando_descarregamento');
-  assert.equal(Math.round(res.ativos[0].temposVivos.ida_carregado / 60_000), 24);
+  // 8 minutos depois, 4610 sai do posto 901 e vai carregar na Base Fundo 14 -> registra passagem no posto!
   t += 8 * 60_000;
-
-  // 5) Descarregando no campo (16 min) -> detecta Fundo 42 e Trator 32270 (ignorando o bombeiro TPL 9915 que está ainda mais perto!)
-  res = tracker.processarFrota([{ ...baseCaminhao, operacao: '275 - Descarregando Vinhaça', cdFazenda: '42', descFazenda: 'Fazenda Santa Luzia', velocidade: 0, lat: -21.2451, lon: -51.1121 }, bombeiroIntrusoTpl, trator], t);
-  assert.equal(res.ativos[0].fase, 'descarregando');
-  assert.equal(Math.round(res.ativos[0].temposVivos.aguardando_descarregamento / 60_000), 8);
-  assert.equal(res.ativos[0].fundoDestino, 'Fundo 42 — Fazenda Santa Luzia');
-  assert.equal(res.ativos[0].tratorFrota, '32270');
-  t += 16 * 60_000;
-
-  // 6) Volta vazio para a Base Fundo 14 (21 min)
-  res = tracker.processarFrota([{ ...baseCaminhao, operacao: '276 - Deslocamento Vazio', cdFazenda: '42', velocidade: 45, lat: -21.220, lon: -51.095 }, bombeiroIntrusoTpl, trator], t);
-  assert.equal(res.ativos[0].fase, 'volta_vazio');
-  assert.equal(Math.round(res.ativos[0].temposVivos.descarregando / 60_000), 16);
-  t += 21 * 60_000;
-
-  // 7) Chega de volta na Base Fundo 14 -> fecha ciclo #1 e inicia ciclo #2 automaticamente!
-  res = tracker.processarFrota([{ ...baseCaminhao, operacao: '908 - Aguardando Carregamento', cdFazenda: '14', velocidade: 0, lat: -21.201, lon: -51.080 }, bombeiroIntrusoTpl, trator], t);
-  assert.equal(res.fechadosAgora.length, 1);
-  assert.equal(res.historico.length, 1);
-  assert.equal(res.historico[0].cicloNumero, 1);
-  assert.equal(res.historico[0].fundoDestino, 'Fundo 42 — Fazenda Santa Luzia');
-  assert.equal(res.historico[0].tratorFrota, '32270');
-  assert.equal(res.ativos[0].cicloNumero, 2);
-  assert.equal(res.ativos[0].fase, 'aguardando_carregamento');
+  res = tracker.processarFrota([
+    c4608, c4609,
+    { ...c4610, cdFazenda: '14', descFazenda: 'Base Fundo 14', operacao: '800 - ABAST VINHACA BASE' },
+  ], t);
+  const a4610Depois = res.ativos.find((x) => x.numero === '4610');
+  assert.equal(a4610Depois.fase, 'carregando');
+  assert.equal(a4610Depois.passouPosto.codigo, '901');
+  assert.equal(res.historicoPosto.length, 1);
+  assert.equal(res.historicoPosto[0].numero, '4610');
 });
 
-test('simulador 3D avança 6 Scania brancos em todas as fases e fecha ciclos automaticamente', () => {
+test('ciclo completo de caminhão da Vinhaça + Trator oficial 32271 fecha ciclo e inicia o próximo', () => {
+  const tracker = trackerMod.criarTracker({ persistir: false });
+  const trator32271 = {
+    id: 'TR-32271', numero: '32271', nome: '32271 - Trator T8', tipo: 'TRATOR DE PNEU',
+    grupoEquipamento: 'APLICAÇÃO DE VINHAÇA', cdFazenda: '177', descFazenda: 'Fazenda Boa Esperança',
+    operacao: 'Aplicação Vinhaça Localizada', lat: -21.268, lon: -51.148,
+  };
+  const cam = {
+    id: 'VN-4618', numero: '4618', nome: '4618 - Scania Branco Vinhaça', tipo: 'CAMINHAO TANQUE',
+    grupoEquipamento: 'TRANSPORTE DE VINHAÇA', operador: 'Carlos Henrique',
+  };
+
+  let t = 1_700_000_000_000;
+  tracker.processarFrota([{ ...cam, operacao: '908 - Aguardando Carregamento', cdFazenda: '14', velocidade: 0, lat: -21.201, lon: -51.080 }, trator32271], t);
+  t += 4 * 60_000;
+  tracker.processarFrota([{ ...cam, operacao: '800 - ABAST VINHACA BASE', cdFazenda: '14', velocidade: 0, lat: -21.201, lon: -51.080 }, trator32271], t);
+  t += 19 * 60_000;
+  let res = tracker.processarFrota([{ ...cam, operacao: '274 - TRANSPORTE DE VINHACA LOCALIZADA', cdFazenda: '14', velocidade: 38, lat: -21.23, lon: -51.10 }, trator32271], t);
+  assert.equal(res.ativos[0].fase, 'ida_carregado');
+  assert.equal(Math.round(res.ativos[0].temposVivos.carregando / 60_000), 19);
+  t += 22 * 60_000;
+  res = tracker.processarFrota([{ ...cam, operacao: '992 - Aguard. Descarregamento', cdFazenda: '177', descFazenda: 'Fazenda Boa Esperança', velocidade: 0, lat: -21.2685, lon: -51.1482 }, trator32271], t);
+  assert.equal(res.ativos[0].fase, 'aguardando_descarregamento');
+  t += 6 * 60_000;
+  res = tracker.processarFrota([{ ...cam, operacao: '275 - Descarregando Vinhaça', cdFazenda: '177', descFazenda: 'Fazenda Boa Esperança', velocidade: 0, lat: -21.2681, lon: -51.1481 }, trator32271], t);
+  assert.equal(res.ativos[0].fase, 'descarregando');
+  assert.equal(res.ativos[0].tratorFrota, '32271');
+  assert.equal(res.ativos[0].fundoDestino, 'Fundo 177 — Fazenda Boa Esperança');
+  t += 15 * 60_000;
+  res = tracker.processarFrota([{ ...cam, operacao: '276 - Deslocamento Vazio', cdFazenda: '177', velocidade: 44, lat: -21.23, lon: -51.10 }, trator32271], t);
+  assert.equal(res.ativos[0].fase, 'volta_vazio');
+  t += 18 * 60_000;
+  res = tracker.processarFrota([{ ...cam, operacao: '908 - Aguardando Carregamento', cdFazenda: '14', velocidade: 0, lat: -21.201, lon: -51.080 }, trator32271], t);
+  assert.equal(res.fechadosAgora.length, 1);
+  assert.equal(res.historico[0].tratorFrota, '32271');
+  assert.equal(res.ativos[0].cicloNumero, 2);
+});
+
+test('simulador 3D cobre todas as 8 fases (Usina Chuva/AgSeq + Posto 901/906 + Base 14 + Rodovia + Roça c/ 3 T8 oficiais)', () => {
   const sim = trackerMod.criarSimulador();
   const inicial = sim.obterEstado();
-  assert.equal(inicial.ativos.length, 6);
+  assert.equal(inicial.ativos.length, 9);
+  assert.deepEqual(inicial.tratores.map((t) => t.numero).sort(), ['32268', '32270', '32271']);
   const fasesIniciais = new Set(inicial.ativos.map((c) => c.fase));
-  assert.equal(fasesIniciais.size, 6, 'deve demonstrar todas as 6 fases simultaneamente');
+  assert.equal(fasesIniciais.size, 8, 'deve demonstrar todas as 8 fases simultaneamente');
+  assert.ok(inicial.historicoPosto.length >= 1, 'deve demonstrar passagem registrada no posto 906');
   for (let i = 0; i < 60; i += 1) sim.avancar(60);
   const depois = sim.obterEstado();
   assert.ok(depois.historico.length >= 1, 'deve fechar ao menos 1 ciclo completo no simulador');
