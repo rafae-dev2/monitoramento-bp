@@ -1756,6 +1756,9 @@
     // largura de banda/limite de requisições: só guarda o que a unidade tem hoje
     const corte = agora() - 30 * 60000;
     for (const [id, e] of frota) if (e.vistoEm < corte && !ativos.has(id + '|velocidade')) frota.delete(id);
+    if (typeof window !== 'undefined' && window.MonitoramentoVinhacaUI && typeof window.MonitoramentoVinhacaUI.atualizarFrota === 'function') {
+      try { window.MonitoramentoVinhacaUI.atualizarFrota(frota, agora()); } catch {}
+    }
   }
 
   function frenteDoRegistro(registro, anterior, limparAusente) {

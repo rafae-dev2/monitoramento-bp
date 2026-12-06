@@ -2,7 +2,7 @@
  * Só cacheamos o casco do app (HTML/CSS/JS/ícones). Sessão, APIs e dados do portal
  * passam sempre pela rede e NUNCA entram no cache.
  */
-const SHELL = 'bperes-shell-v68';
+const SHELL = 'bperes-shell-v69';
 const ASSETS = [
   '/',
   '/index.html',
@@ -16,6 +16,12 @@ const ASSETS = [
   '/alerts.js',
   '/alerts.css',
   '/alerts-stream.js',
+  '/vinhaca.css',
+  '/vinhaca-tracker.js',
+  '/vinhaca-ui.js',
+  '/assets/vinhaca/scania-9eixos.webp',
+  '/assets/vinhaca/trator-vinhaca.webp',
+  '/assets/vinhaca/base-fundo14.webp',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/icons/icon-512.png',

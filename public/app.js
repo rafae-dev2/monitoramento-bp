@@ -637,6 +637,12 @@
       if (!alertasLigados && session) ligarAlertas();
       MonitoramentoAlertas.abrirPainel('comboio');
     }
+    if (act === 'vinhaca') {
+      if (ALERTAS_ON && !alertasLigados && session) ligarAlertas();
+      if (window.MonitoramentoVinhacaUI && typeof window.MonitoramentoVinhacaUI.abrir === 'function') {
+        window.MonitoramentoVinhacaUI.abrir();
+      }
+    }
     if (act === 'alocoa' && ALERTAS_ON) {
       if (!alertasLigados && session) ligarAlertas();
       if (typeof MonitoramentoAlertas.abrirAssistenteCoa === 'function') {

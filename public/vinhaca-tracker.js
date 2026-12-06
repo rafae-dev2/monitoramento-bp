@@ -1,0 +1,670 @@
+/* Motor de rastreamento de ciclos de Caminhões da Vinhaça (Base Fundo 14 ↔ Roça/Trator).
+ * Módulo puro (browser + Node) para classificação de fases, cronometragem, detecção automática
+ * de Fundo/Fazenda e Trator aplicador mais próximo, fechamento de ciclo e simulador ao vivo. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory();
+  } else {
+    root.MonitoramentoVinhacaTracker = factory();
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  var STORAGE_KEY = 'bp_vinhaca_ciclos_v1';
+  var LIMITE_CARREGAMENTO_MIN = 40; // Portal SGPA 862: APP_VINHACA_ABAST_40MIN (2400s)
+
+  var FASES = {
+    AGUARDANDO_CARREGAMENTO: 'aguardando_carregamento',
+    CARREGANDO: 'carregando',
+    IDA_CARREGADO: 'ida_carregado',
+    AGUARDANDO_DESCARREGAMENTO: 'aguardando_descarregamento',
+    DESCARREGANDO: 'descarregando',
+    VOLTA_VAZIO: 'volta_vazio'
+  };
+
+  var FASE_META = {
+    aguardando_carregamento: { rotulo: 'Ag. Carregamento', curto: 'Ag. Carreg.', cor: '#f59e0b', icone: '⏳', ordem: 0 },
+    carregando: { rotulo: 'Carregando Base 14', curto: 'Carregamento', cor: '#10b981', icone: '⛽', ordem: 1 },
+    ida_carregado: { rotulo: 'Ida Carregado', curto: 'Ida Carreg.', cor: '#22c55e', icone: '🚛', ordem: 2 },
+    aguardando_descarregamento: { rotulo: 'Ag. Descarregamento', curto: 'Fila Desc.', cor: '#f97316', icone: '⏱', ordem: 3 },
+    descarregando: { rotulo: 'Descarregando', curto: 'Descarga', cor: '#eab308', icone: '💧', ordem: 4 },
+    volta_vazio: { rotulo: 'Volta para Base 14', curto: 'Volta', cor: '#38bdf8', icone: '↩', ordem: 5 }
+  };
+
+  function norm(txt) {
+    var value = txt == null ? '' : String(txt);
+    if (typeof value.normalize === 'function') value = value.normalize('NFD');
+    return value.replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  }
+
+  function numeroLimpo(e) {
+    if (!e || typeof e !== 'object') return '';
+    var bruto = e.numero != null && String(e.numero).trim() !== ''
+      ? String(e.numero).trim()
+      : String(e.cdEquipamento || e.id || '').trim();
+    if (!bruto && e.nome) {
+      var m = /^\s*(\d+)/.exec(String(e.nome));
+      if (m) bruto = m[1];
+    }
+    return bruto;
+  }
+
+  function codigoOperacao(e) {
+    if (!e || typeof e !== 'object') return '';
+    var cod = String(e.cdOperacao == null ? '' : e.cdOperacao).trim();
+    if (cod) return cod;
+    var op = e.operacao != null && String(e.operacao).trim() !== '' ? e.operacao : e.descOperacao;
+    var m = /^\s*(\d+)\s*[-–]/.exec(String(op || ''));
+    return m ? m[1] : '';
+  }
+
+  function textoOperacao(e) {
+    if (!e || typeof e !== 'object') return '';
+    var op = e.operacao != null && String(e.operacao).trim() !== '' ? e.operacao : e.descOperacao;
+    return norm(op).replace(/^\d+\s*[-–]\s*/, '').replace(/[._\-\/]+/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function ehCaminhaoVinhaca(e) {
+    if (!e || typeof e !== 'object') return false;
+    var grupo = norm([e.grupoEquipamento, e.descGrupoEquipamento].filter(Boolean).join(' '));
+    var tipo = norm([e.tipo, e.tipoCompleto, e.nome].filter(Boolean).join(' '));
+    var op = textoOperacao(e);
+    var cod = codigoOperacao(e);
+    var txt = (grupo + ' ' + tipo).trim();
+    if (/\b(?:trator\w*|colhedor\w*|transbord\w*|quadriciclo|plantad\w*|pulveriz\w*|motoniveladora|escavadeira|pa\s+carregadeira)\b/.test(txt)) {
+      return false;
+    }
+    if (cod === '800' || cod === '274') return true;
+    if (/\b(?:vinhac\w*|caminh(?:ao|oes)\s*tanque|tanque\s+(?:de\s+)?vinhac\w*)\b/.test(txt)) return true;
+    if (/\bvinhac\w*\b/.test(op) && /\b(?:caminh(?:ao|oes)|truck|tanque|apoio|scania)\b/.test(txt)) return true;
+    return false;
+  }
+
+  function ehTratorVinhaca(e) {
+    if (!e || typeof e !== 'object') return false;
+    var txt = norm([e.tipo, e.tipoCompleto, e.nome, e.grupoEquipamento, e.descGrupoEquipamento].filter(Boolean).join(' '));
+    if (!/\b(?:trator\w*|aplicador|pulveriz\w*|tpl)\b/.test(txt)) return false;
+    return true;
+  }
+
+  function extrairCodigoFundo(e) {
+    if (!e || typeof e !== 'object') return '';
+    var codBruto = e.cdFazenda != null && String(e.cdFazenda).trim() !== '' && String(e.cdFazenda).trim() !== '0'
+      ? String(e.cdFazenda).trim()
+      : (e.cdFundo != null && String(e.cdFundo).trim() !== '' && String(e.cdFundo).trim() !== '0' ? String(e.cdFundo).trim() : '');
+    if (!codBruto && e.local) {
+      var m = /^\s*0*(\d+)\s*(?:\/|-|$)/.exec(String(e.local));
+      if (m && m[1] !== '0') codBruto = m[1];
+    }
+    if (codBruto) return codBruto.replace(/^0+(?=\d)/, '');
+    var txt = norm([e.descFazenda, e.nmFazenda, e.descFundo, e.descLocal, e.local].filter(Boolean).join(' '));
+    var mTxt = /\b(?:fundo|fazenda|base)\s*0*(\d+)\b/.exec(txt);
+    return mTxt ? mTxt[1] : '';
+  }
+
+  function extrairFundoRotulo(e) {
+    if (!e || typeof e !== 'object') return '';
+    var cod = extrairCodigoFundo(e);
+    var desc = String(e.descFazenda || e.nmFazenda || e.descFundo || '').trim();
+    if (cod && desc && !new RegExp('\\b0*' + cod + '\\b').test(desc)) {
+      return 'Fundo ' + cod + ' — ' + desc;
+    }
+    if (cod) return 'Fundo ' + cod;
+    if (desc) return desc;
+    if (e.local && String(e.local).trim()) return String(e.local).trim();
+    return '';
+  }
+
+  function naBaseFundo14(e) {
+    if (!e || typeof e !== 'object') return false;
+    if (codigoOperacao(e) === '800') return true;
+    var cod = extrairCodigoFundo(e);
+    if (cod === '14') return true;
+    var txt = norm([e.descFazenda, e.nmFazenda, e.descFundo, e.descLocal, e.local, e.operacao, e.descOperacao].filter(Boolean).join(' '));
+    return /\b(?:base\s*(?:fundo\s*)?0*14|fundo\s*0*14|fazenda\s*0*14|vinhaca\s+base)\b/.test(txt);
+  }
+
+  function coordsDoEquipamento(e) {
+    if (!e || typeof e !== 'object') return null;
+    var lat = Number(e.lat != null ? e.lat : e.latitude);
+    var lon = Number(e.lon != null ? e.lon : (e.lng != null ? e.lng : e.longitude));
+    if (Number.isFinite(lat) && Number.isFinite(lon) && (lat !== 0 || lon !== 0)) {
+      return { lat: lat, lon: lon };
+    }
+    if (e.geohash && typeof globalThis !== 'undefined' && globalThis.MonitoramentoPolicy && typeof globalThis.MonitoramentoPolicy.decodificarGeohash === 'function') {
+      return globalThis.MonitoramentoPolicy.decodificarGeohash(e.geohash);
+    }
+    return null;
+  }
+
+  function distanciaKm(a, b) {
+    if (!a || !b) return null;
+    var R = 6371;
+    var dLat = (b.lat - a.lat) * Math.PI / 180;
+    var dLon = (b.lon - a.lon) * Math.PI / 180;
+    var lat1 = a.lat * Math.PI / 180;
+    var lat2 = b.lat * Math.PI / 180;
+    var h = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+  }
+
+  /* Detecta automaticamente o trator aplicador de vinhaça mais próximo ou no mesmo fundo/talhão. */
+  function encontrarTratorProximo(caminhao, listaEquipamentos) {
+    if (!caminhao || !Array.isArray(listaEquipamentos) || !listaEquipamentos.length) return null;
+    var cPos = coordsDoEquipamento(caminhao);
+    var cFundo = extrairCodigoFundo(caminhao);
+    var cFrente = norm(caminhao.frente || '');
+    var melhor = null;
+    var melhorScore = Infinity;
+
+    for (var i = 0; i < listaEquipamentos.length; i += 1) {
+      var t = listaEquipamentos[i];
+      if (!ehTratorVinhaca(t)) continue;
+      if (String(t.id || '') === String(caminhao.id || '')) continue;
+      var tPos = coordsDoEquipamento(t);
+      var tFundo = extrairCodigoFundo(t);
+      var tFrente = norm(t.frente || '');
+      var txtT = norm([t.grupoEquipamento, t.descGrupoEquipamento, t.operacao, t.descOperacao, t.nome].filter(Boolean).join(' '));
+      var ehVinhacaExplicito = /\bvinhac/.test(txtT) || numeroLimpo(t) === '32268' || numeroLimpo(t) === '32270';
+
+      var dist = cPos && tPos ? distanciaKm(cPos, tPos) : null;
+      var mesmoFundo = !!(cFundo && tFundo && cFundo === tFundo);
+      var mesmaFrente = !!(cFrente && tFrente && cFrente === tFrente);
+
+      if (dist !== null && dist <= 1.2) {
+        var scoreGps = dist - (ehVinhacaExplicito ? 0.25 : 0);
+        if (scoreGps < melhorScore) {
+          melhorScore = scoreGps;
+          melhor = { numero: numeroLimpo(t), nome: t.nome || ('Trator ' + numeroLimpo(t)), distanciaKm: Number(dist.toFixed(2)), operacao: t.operacao || '' };
+        }
+      } else if (dist === null && (mesmoFundo || (mesmaFrente && ehVinhacaExplicito))) {
+        var scoreLocal = (mesmoFundo ? 2 : 3) - (ehVinhacaExplicito ? 0.5 : 0);
+        if (scoreLocal < melhorScore) {
+          melhorScore = scoreLocal;
+          melhor = { numero: numeroLimpo(t), nome: t.nome || ('Trator ' + numeroLimpo(t)), distanciaKm: null, operacao: t.operacao || '' };
+        }
+      }
+    }
+    return melhor;
+  }
+
+  /* Classifica a fase atual do caminhão de vinhaça dentro do ciclo Base Fundo 14 ↔ Roça. */
+  function classificarFase(e, cicloAtual, tratorProximo) {
+    var cod = codigoOperacao(e);
+    var op = textoOperacao(e);
+    var vel = Number(e.velocidade || e.vlVelocidade || 0) || 0;
+    var naBase = naBaseFundo14(e);
+    var faseAnt = cicloAtual ? cicloAtual.fase : '';
+
+    // 1) Aguardando carregamento (Base Fundo 14 ou código 908)
+    if (cod === '908' || /\bag(?:uardando|uard)?\s+(?:carreg\w*|abast\w*\s+vinhac|base)\b|\bfila\s+(?:carreg\w*|base)\b/.test(op)) {
+      return FASES.AGUARDANDO_CARREGAMENTO;
+    }
+
+    // 2) Carregando na Base Fundo 14 (800 - ABAST VINHACA BASE ou carregando na base)
+    if (cod === '800' || (/\b(?:abast\w*\s+vinhac|carregando|carregamento)\b/.test(op) && (naBase || !/\bdescarg|descarreg/.test(op)))) {
+      return FASES.CARREGANDO;
+    }
+
+    // 3) Aguardando descarregamento na roça (fila para descarregar)
+    if (cod === '992' || /\bag(?:uardando|uard)?\s+(?:descarreg\w*|descarg\w*|trator|aplicad\w*)\b|\bfila\s+(?:descarg\w*|descarreg\w*|roca)\b/.test(op)) {
+      return FASES.AGUARDANDO_DESCARREGAMENTO;
+    }
+
+    // 4) Descarregando no campo / transferindo vinhaça ao trator
+    if (/\b(?:descarregando|descarregamento|descarga|transfer\w*\s+vinhac|abastec\w*\s+trator|aplicac\w*\s+vinhac)\b/.test(op)) {
+      return FASES.DESCARREGANDO;
+    }
+
+    // 5) Volta vazio para a Base Fundo 14
+    if (/\b(?:desloc\w*\s+vazio|retorno|voltando|volta\s+(?:para\s+)?base)\b/.test(op)) {
+      return FASES.VOLTA_VAZIO;
+    }
+
+    // 6) Ida carregado para o campo (274 - TRANSPORTE DE VINHACA LOCALIZADA ou deslocamento carregado)
+    if (cod === '274' || /\b(?:transporte\s+(?:de\s+)?vinhac|desloc\w*\s+carregado|ida\s+carregado)\b/.test(op)) {
+      return FASES.IDA_CARREGADO;
+    }
+
+    // Inferência por contexto espacial + velocidade quando a operação SGPA é genérica ("Deslocamento", etc.)
+    if (naBase && vel <= 3) {
+      if (faseAnt === FASES.VOLTA_VAZIO || faseAnt === FASES.DESCARREGANDO) return FASES.AGUARDANDO_CARREGAMENTO;
+      if (faseAnt === FASES.CARREGANDO) return FASES.CARREGANDO;
+      return FASES.AGUARDANDO_CARREGAMENTO;
+    }
+
+    if (!naBase && vel <= 2 && tratorProximo && (tratorProximo.distanciaKm === null || tratorProximo.distanciaKm <= 0.18)) {
+      if (faseAnt === FASES.IDA_CARREGADO || faseAnt === FASES.AGUARDANDO_DESCARREGAMENTO || faseAnt === FASES.DESCARREGANDO) {
+        return FASES.DESCARREGANDO;
+      }
+    }
+
+    if (vel > 3) {
+      if (faseAnt === FASES.DESCARREGANDO || faseAnt === FASES.VOLTA_VAZIO) return FASES.VOLTA_VAZIO;
+      if (faseAnt === FASES.CARREGANDO || faseAnt === FASES.AGUARDANDO_CARREGAMENTO || faseAnt === FASES.IDA_CARREGADO) {
+        return FASES.IDA_CARREGADO;
+      }
+      return naBase ? FASES.IDA_CARREGADO : FASES.IDA_CARREGADO;
+    }
+
+    return faseAnt || (naBase ? FASES.AGUARDANDO_CARREGAMENTO : FASES.IDA_CARREGADO);
+  }
+
+  function formatarMin(ms) {
+    var totalSeg = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+    var min = Math.floor(totalSeg / 60);
+    if (min < 1) return totalSeg + 's';
+    var h = Math.floor(min / 60);
+    var m = min % 60;
+    return h > 0 ? h + 'h ' + (m < 10 ? '0' : '') + m + 'm' : min + ' min';
+  }
+
+  function formatarCronometro(ms) {
+    var totalSeg = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+    var h = Math.floor(totalSeg / 3600);
+    var m = Math.floor((totalSeg % 3600) / 60);
+    var s = totalSeg % 60;
+    var mm = (m < 10 ? '0' : '') + m;
+    var ss = (s < 10 ? '0' : '') + s;
+    return h > 0 ? h + ':' + mm + ':' + ss : mm + ':' + ss;
+  }
+
+  function criarCicloVazio(numero, nome, cicloNum, ts, faseInicial) {
+    return {
+      numero: numero,
+      nome: nome || ('Scania Vinhaça ' + numero),
+      cicloNumero: cicloNum,
+      iniciadoEm: ts,
+      fase: faseInicial,
+      faseInicioTs: ts,
+      tempos: {
+        aguardando_carregamento: 0,
+        carregando: 0,
+        ida_carregado: 0,
+        aguardando_descarregamento: 0,
+        descarregando: 0,
+        volta_vazio: 0
+      },
+      carregamentoConcluido: false,
+      descarregou: false,
+      fundoDestino: '',
+      tratorFrota: '',
+      tratorNome: '',
+      velocidade: 0,
+      operacao: '',
+      operador: '',
+      ultimoTs: ts
+    };
+  }
+
+  function criarTracker(opcoes) {
+    var opts = opcoes && typeof opcoes === 'object' ? opcoes : {};
+    var persistir = opts.persistir !== false && typeof localStorage !== 'undefined';
+    var ativos = new Map(); // numero => cicloAtual
+    var historico = [];     // ciclos fechados (mais recente primeiro)
+    var contadorCiclos = new Map(); // numero => count
+
+    function salvar() {
+      if (!persistir) return;
+      try {
+        var payload = {
+          ts: Date.now(),
+          ativos: Array.from(ativos.entries()),
+          historico: historico.slice(0, 120),
+          contador: Array.from(contadorCiclos.entries())
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      } catch (_err) { /* ignore quota */ }
+    }
+
+    function carregar() {
+      if (!persistir) return;
+      try {
+        var raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        var data = JSON.parse(raw);
+        if (!data || typeof data !== 'object') return;
+        // Descarta estado muito antigo (> 14 horas)
+        if (data.ts && Date.now() - Number(data.ts) > 14 * 3600 * 1000) return;
+        if (Array.isArray(data.ativos)) {
+          data.ativos.forEach(function (pair) {
+            if (Array.isArray(pair) && pair[0] && pair[1]) ativos.set(String(pair[0]), pair[1]);
+          });
+        }
+        if (Array.isArray(data.historico)) historico = data.historico.slice(0, 120);
+        if (Array.isArray(data.contador)) {
+          data.contador.forEach(function (pair) {
+            if (Array.isArray(pair) && pair[0]) contadorCiclos.set(String(pair[0]), Number(pair[1]) || 0);
+          });
+        }
+      } catch (_err) { /* ignore parse */ }
+    }
+
+    carregar();
+
+    function fecharCiclo(ciclo, ts) {
+      var tempoTotalMs = Object.keys(ciclo.tempos).reduce(function (acc, k) {
+        return acc + (Number(ciclo.tempos[k]) || 0);
+      }, 0);
+      var fechado = {
+        id: ciclo.numero + '-' + ciclo.cicloNumero + '-' + ts,
+        numero: ciclo.numero,
+        nome: ciclo.nome,
+        cicloNumero: ciclo.cicloNumero,
+        iniciadoEm: ciclo.iniciadoEm,
+        encerradoEm: ts,
+        fundoDestino: ciclo.fundoDestino || 'Campo',
+        tratorFrota: ciclo.tratorFrota || '—',
+        tempos: Object.assign({}, ciclo.tempos),
+        totalMs: tempoTotalMs
+      };
+      historico.unshift(fechado);
+      if (historico.length > 150) historico.length = 150;
+      return fechado;
+    }
+
+    function processarFrota(listaOuMapa, agoraTs) {
+      var ts = Number(agoraTs) || Date.now();
+      var lista = [];
+      if (listaOuMapa instanceof Map) {
+        listaOuMapa.forEach(function (v) { if (v) lista.push(v); });
+      } else if (Array.isArray(listaOuMapa)) {
+        lista = listaOuMapa;
+      }
+
+      var eventosFechados = [];
+      var mudou = false;
+
+      for (var i = 0; i < lista.length; i += 1) {
+        var e = lista[i];
+        if (!ehCaminhaoVinhaca(e)) continue;
+        var num = numeroLimpo(e);
+        if (!num) continue;
+
+        var trator = encontrarTratorProximo(e, lista);
+        var ciclo = ativos.get(num);
+        var novaFase = classificarFase(e, ciclo, trator);
+
+        if (!ciclo) {
+          var nCiclo = (contadorCiclos.get(num) || 0) + 1;
+          contadorCiclos.set(num, nCiclo);
+          ciclo = criarCicloVazio(num, e.nome, nCiclo, ts, novaFase);
+          ativos.set(num, ciclo);
+          mudou = true;
+        } else {
+          var delta = Math.max(0, Math.min(120 * 60 * 1000, ts - (ciclo.ultimoTs || ts)));
+          if (delta > 0 && Object.prototype.hasOwnProperty.call(ciclo.tempos, ciclo.fase)) {
+            ciclo.tempos[ciclo.fase] += delta;
+          }
+          ciclo.ultimoTs = ts;
+
+          // Verifica fechamento do ciclo: já descarregou e retornou para a Base Fundo 14 (aguardando ou carregando)
+          var retornouBase = ciclo.descarregou &&
+            (novaFase === FASES.AGUARDANDO_CARREGAMENTO || novaFase === FASES.CARREGANDO) &&
+            ciclo.fase !== FASES.AGUARDANDO_CARREGAMENTO &&
+            ciclo.fase !== FASES.CARREGANDO;
+
+          if (retornouBase) {
+            eventosFechados.push(fecharCiclo(ciclo, ts));
+            var proxNum = (contadorCiclos.get(num) || ciclo.cicloNumero) + 1;
+            contadorCiclos.set(num, proxNum);
+            ciclo = criarCicloVazio(num, e.nome, proxNum, ts, novaFase);
+            ativos.set(num, ciclo);
+            mudou = true;
+          } else if (novaFase !== ciclo.fase) {
+            if (ciclo.fase === FASES.CARREGANDO) {
+              ciclo.carregamentoConcluido = true;
+            }
+            ciclo.fase = novaFase;
+            ciclo.faseInicioTs = ts;
+            mudou = true;
+          }
+        }
+
+        if (novaFase === FASES.DESCARREGANDO) {
+          ciclo.descarregou = true;
+          var fundo = extrairFundoRotulo(e);
+          if (fundo && extrairCodigoFundo(e) !== '14') {
+            ciclo.fundoDestino = fundo;
+          }
+          if (trator && trator.numero) {
+            ciclo.tratorFrota = trator.numero;
+            ciclo.tratorNome = trator.nome || ('Trator ' + trator.numero);
+          }
+        } else if (novaFase === FASES.AGUARDANDO_DESCARREGAMENTO) {
+          var fundoFila = extrairFundoRotulo(e);
+          if (fundoFila && extrairCodigoFundo(e) !== '14') {
+            ciclo.fundoDestino = fundoFila;
+          }
+          if (trator && trator.numero && !ciclo.tratorFrota) {
+            ciclo.tratorFrota = trator.numero;
+            ciclo.tratorNome = trator.nome || ('Trator ' + trator.numero);
+          }
+        }
+
+        ciclo.velocidade = Math.round(Number(e.velocidade || e.vlVelocidade || 0) || 0);
+        ciclo.operacao = String(e.operacao || e.descOperacao || '').trim();
+        ciclo.operador = String(e.operador || '').trim();
+        ciclo.idEquipamento = e.id != null ? String(e.id) : num;
+        ciclo.nome = e.nome || ciclo.nome;
+      }
+
+      if (mudou || eventosFechados.length) salvar();
+      return {
+        ativos: obterAtivos(ts),
+        historico: historico.slice(),
+        fechadosAgora: eventosFechados
+      };
+    }
+
+    function obterAtivos(agoraTs) {
+      var ts = Number(agoraTs) || Date.now();
+      var out = [];
+      ativos.forEach(function (c) {
+        var extra = Math.max(0, Math.min(15 * 60 * 1000, ts - (c.ultimoTs || ts)));
+        var temposVivos = Object.assign({}, c.tempos);
+        if (Object.prototype.hasOwnProperty.call(temposVivos, c.fase)) {
+          temposVivos[c.fase] += extra;
+        }
+        var totalMs = Object.keys(temposVivos).reduce(function (acc, k) {
+          return acc + (Number(temposVivos[k]) || 0);
+        }, 0);
+        var tempoFaseAtualMs = temposVivos[c.fase] || 0;
+        var progressoFase = 0.5;
+        if (c.fase === FASES.CARREGANDO) {
+          progressoFase = Math.min(1, tempoFaseAtualMs / (22 * 60 * 1000));
+        } else if (c.fase === FASES.IDA_CARREGADO) {
+          progressoFase = Math.min(0.95, 0.08 + (tempoFaseAtualMs / (25 * 60 * 1000)) * 0.87);
+        } else if (c.fase === FASES.VOLTA_VAZIO) {
+          progressoFase = Math.min(0.95, 0.08 + (tempoFaseAtualMs / (22 * 60 * 1000)) * 0.87);
+        } else if (c.fase === FASES.DESCARREGANDO) {
+          progressoFase = Math.min(1, tempoFaseAtualMs / (18 * 60 * 1000));
+        }
+
+        out.push(Object.assign({}, c, {
+          temposVivos: temposVivos,
+          tempoFaseAtualMs: tempoFaseAtualMs,
+          totalMs: totalMs,
+          progressoFase: progressoFase,
+          alertaCarregamento: c.fase === FASES.CARREGANDO && tempoFaseAtualMs >= LIMITE_CARREGAMENTO_MIN * 60 * 1000,
+          metaFase: FASE_META[c.fase] || FASE_META.ida_carregado
+        }));
+      });
+      out.sort(function (a, b) {
+        var oa = a.metaFase ? a.metaFase.ordem : 9;
+        var ob = b.metaFase ? b.metaFase.ordem : 9;
+        if (oa !== ob) return oa - ob;
+        return String(a.numero).localeCompare(String(b.numero));
+      });
+      return out;
+    }
+
+    function limpar() {
+      ativos.clear();
+      historico.length = 0;
+      contadorCiclos.clear();
+      if (persistir) {
+        try { localStorage.removeItem(STORAGE_KEY); } catch (_err) { /* ignore */ }
+      }
+    }
+
+    return {
+      processarFrota: processarFrota,
+      obterAtivos: obterAtivos,
+      obterHistorico: function () { return historico.slice(); },
+      limpar: limpar
+    };
+  }
+
+  /* Simulador realista de 4 caminhões Scania 9 eixos percorrendo todo o circuito Base Fundo 14 ↔ Roça. */
+  function criarSimulador() {
+    var simTracker = criarTracker({ persistir: false });
+    var simTs = Date.now();
+    // Roteiro de durações (em minutos) para cada etapa por caminhão simulado
+    var caminhoes = [
+      {
+        numero: '4412', nome: '4412 - Scania R540 Vinhaça 9 Eixos', operador: 'Carlos Henrique',
+        fundo: '42', descFazenda: 'Fazenda Santa Luzia', trator: '32270',
+        etapas: [
+          { fase: 'aguardando_carregamento', durMin: 4, op: '908 - Aguardando Carregamento', vel: 0, base: true },
+          { fase: 'carregando', durMin: 19, op: '800 - ABAST VINHACA BASE', vel: 0, base: true },
+          { fase: 'ida_carregado', durMin: 24, op: '274 - TRANSPORTE DE VINHACA LOCALIZADA', vel: 38, base: false },
+          { fase: 'aguardando_descarregamento', durMin: 7, op: '992 - Aguard. Descarregamento', vel: 0, base: false },
+          { fase: 'descarregando', durMin: 16, op: '275 - Descarregando Vinhaça', vel: 0, base: false },
+          { fase: 'volta_vazio', durMin: 20, op: '276 - Deslocamento Vazio', vel: 44, base: false }
+        ],
+        etapaIdx: 1, minutosNaEtapa: 11.5
+      },
+      {
+        numero: '4418', nome: '4418 - Scania R540 Vinhaça 9 Eixos', operador: 'Marcos Antônio',
+        fundo: '42', descFazenda: 'Fazenda Santa Luzia', trator: '32270',
+        etapas: [
+          { fase: 'aguardando_carregamento', durMin: 3, op: '908 - Aguardando Carregamento', vel: 0, base: true },
+          { fase: 'carregando', durMin: 18, op: '800 - ABAST VINHACA BASE', vel: 0, base: true },
+          { fase: 'ida_carregado', durMin: 22, op: '274 - TRANSPORTE DE VINHACA LOCALIZADA', vel: 39, base: false },
+          { fase: 'aguardando_descarregamento', durMin: 6, op: '992 - Aguard. Descarregamento', vel: 0, base: false },
+          { fase: 'descarregando', durMin: 17, op: '275 - Descarregando Vinhaça', vel: 0, base: false },
+          { fase: 'volta_vazio', durMin: 19, op: '276 - Deslocamento Vazio', vel: 45, base: false }
+        ],
+        etapaIdx: 2, minutosNaEtapa: 13
+      },
+      {
+        numero: '4425', nome: '4425 - Scania R540 Vinhaça 9 Eixos', operador: 'José Roberto',
+        fundo: '38', descFazenda: 'Fazenda São João', trator: '32268',
+        etapas: [
+          { fase: 'aguardando_carregamento', durMin: 5, op: '908 - Aguardando Carregamento', vel: 0, base: true },
+          { fase: 'carregando', durMin: 21, op: '800 - ABAST VINHACA BASE', vel: 0, base: true },
+          { fase: 'ida_carregado', durMin: 25, op: '274 - TRANSPORTE DE VINHACA LOCALIZADA', vel: 36, base: false },
+          { fase: 'aguardando_descarregamento', durMin: 9, op: '992 - Aguard. Descarregamento', vel: 0, base: false },
+          { fase: 'descarregando', durMin: 18, op: '275 - Descarregando Vinhaça', vel: 0, base: false },
+          { fase: 'volta_vazio', durMin: 21, op: '276 - Deslocamento Vazio', vel: 43, base: false }
+        ],
+        etapaIdx: 4, minutosNaEtapa: 9
+      },
+      {
+        numero: '4431', nome: '4431 - Scania R540 Vinhaça 9 Eixos', operador: 'Renato Silva',
+        fundo: '38', descFazenda: 'Fazenda São João', trator: '32268',
+        etapas: [
+          { fase: 'aguardando_carregamento', durMin: 4, op: '908 - Aguardando Carregamento', vel: 0, base: true },
+          { fase: 'carregando', durMin: 19, op: '800 - ABAST VINHACA BASE', vel: 0, base: true },
+          { fase: 'ida_carregado', durMin: 23, op: '274 - TRANSPORTE DE VINHACA LOCALIZADA', vel: 38, base: false },
+          { fase: 'aguardando_descarregamento', durMin: 5, op: '992 - Aguard. Descarregamento', vel: 0, base: false },
+          { fase: 'descarregando', durMin: 15, op: '275 - Descarregando Vinhaça', vel: 0, base: false },
+          { fase: 'volta_vazio', durMin: 18, op: '276 - Deslocamento Vazio', vel: 46, base: false }
+        ],
+        etapaIdx: 5, minutosNaEtapa: 11
+      }
+    ];
+
+    var tratoresSim = [
+      { id: 'TR-32270', numero: '32270', nome: '32270 - Trator Vinhaça Localizada', tipo: 'TRATOR DE PNEU LEVE', grupoEquipamento: 'VINHAÇA LOCALIZADA', cdFazenda: '42', descFazenda: 'Fazenda Santa Luzia', operacao: 'Aplicação Vinhaça Localizada', lat: -21.245, lon: -51.112 },
+      { id: 'TR-32268', numero: '32268', nome: '32268 - Trator Vinhaça Localizada', tipo: 'TRATOR DE PNEU LEVE', grupoEquipamento: 'VINHAÇA LOCALIZADA', cdFazenda: '38', descFazenda: 'Fazenda São João', operacao: 'Aplicação Vinhaça Localizada', lat: -21.289, lon: -51.165 }
+    ];
+
+    // Inicializa com tempos realistas das etapas anteriores já concluídas
+    function hidratarInicio() {
+      var inicioBase = simTs - 95 * 60 * 1000;
+      caminhoes.forEach(function (c) {
+        var tCursor = inicioBase;
+        for (var k = 0; k <= c.etapaIdx; k += 1) {
+          var et = c.etapas[k];
+          var dur = k === c.etapaIdx ? c.minutosNaEtapa : et.durMin;
+          var eqObj = montarSnapshot(c, et);
+          simTracker.processarFrota([eqObj].concat(tratoresSim), tCursor);
+          tCursor += Math.round(dur * 60 * 1000);
+          simTracker.processarFrota([eqObj].concat(tratoresSim), tCursor);
+        }
+      });
+      simTs = Date.now();
+      // Sincroniza ultimoTs para o relógio atual
+      var snapAtual = caminhoes.map(function (c) { return montarSnapshot(c, c.etapas[c.etapaIdx]); }).concat(tratoresSim);
+      simTracker.processarFrota(snapAtual, simTs);
+    }
+
+    function montarSnapshot(c, et) {
+      var tratorObj = tratoresSim.find(function (t) { return t.numero === c.trator; });
+      return {
+        id: 'SIM-' + c.numero,
+        numero: c.numero,
+        nome: c.nome,
+        tipo: 'CAMINHAO TANQUE',
+        grupoEquipamento: 'CAMINHÕES VINHAÇA',
+        operador: c.operador,
+        operacao: et.op,
+        velocidade: et.vel,
+        cdFazenda: et.base ? '14' : c.fundo,
+        descFazenda: et.base ? 'Base Fundo 14' : c.descFazenda,
+        lat: et.base ? -21.201 : (tratorObj ? tratorObj.lat : -21.25),
+        lon: et.base ? -51.080 : (tratorObj ? tratorObj.lon : -51.12)
+      };
+    }
+
+    hidratarInicio();
+
+    function avancar(deltaSegundos) {
+      var dMin = (Number(deltaSegundos) || 1) / 60;
+      simTs += Math.round((Number(deltaSegundos) || 1) * 1000);
+      var lista = [];
+      caminhoes.forEach(function (c) {
+        c.minutosNaEtapa += dMin;
+        var et = c.etapas[c.etapaIdx];
+        if (c.minutosNaEtapa >= et.durMin) {
+          c.minutosNaEtapa = 0;
+          c.etapaIdx = (c.etapaIdx + 1) % c.etapas.length;
+          et = c.etapas[c.etapaIdx];
+        }
+        lista.push(montarSnapshot(c, et));
+      });
+      return simTracker.processarFrota(lista.concat(tratoresSim), simTs);
+    }
+
+    return {
+      avancar: avancar,
+      obterEstado: function () {
+        return {
+          ativos: simTracker.obterAtivos(simTs),
+          historico: simTracker.obterHistorico(),
+          tratores: tratoresSim
+        };
+      }
+    };
+  }
+
+  return {
+    FASES: FASES,
+    FASE_META: FASE_META,
+    LIMITE_CARREGAMENTO_MIN: LIMITE_CARREGAMENTO_MIN,
+    ehCaminhaoVinhaca: ehCaminhaoVinhaca,
+    ehTratorVinhaca: ehTratorVinhaca,
+    naBaseFundo14: naBaseFundo14,
+    extrairCodigoFundo: extrairCodigoFundo,
+    extrairFundoRotulo: extrairFundoRotulo,
+    encontrarTratorProximo: encontrarTratorProximo,
+    classificarFase: classificarFase,
+    formatarMin: formatarMin,
+    formatarCronometro: formatarCronometro,
+    criarTracker: criarTracker,
+    criarSimulador: criarSimulador
+  };
+}));

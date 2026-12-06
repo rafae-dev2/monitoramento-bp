@@ -1,0 +1,664 @@
+/* Monitoramento 3D Animado — Caminhões da Vinhaça (Scania 9 Eixos · Base Fundo 14 ↔ Roça) */
+
+#vinhaca-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(65% 50% at 15% 10%, rgba(16, 185, 129, 0.16) 0%, transparent 60%),
+    radial-gradient(55% 45% at 88% 12%, rgba(234, 179, 8, 0.14) 0%, transparent 58%),
+    linear-gradient(180deg, #070d16 0%, #0b1422 52%, #060b12 100%);
+  color: #f1f5f9;
+  font-family: 'Urbanist', system-ui, -apple-system, sans-serif;
+  contain: layout style;
+  overflow: hidden;
+}
+
+#vinhaca-overlay.hide {
+  display: none !important;
+}
+
+/* Cabeçalho Executivo */
+.vh-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px;
+  background: linear-gradient(180deg, rgba(15, 25, 39, 0.98) 0%, rgba(9, 16, 26, 0.96) 100%);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  flex-wrap: wrap;
+}
+
+.vh-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.vh-badge-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  color: #6ee7b7;
+}
+
+.vh-badge-live.sim {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+}
+
+.vh-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: vhPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes vhPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.8); }
+}
+
+.vh-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: #f8fafc;
+}
+
+.vh-sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.vh-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(30, 41, 59, 0.85);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.vh-btn:hover {
+  background: rgba(51, 65, 85, 0.95);
+  border-color: rgba(250, 204, 21, 0.45);
+}
+
+.vh-btn.ativo {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.32), rgba(5, 150, 105, 0.22));
+  border-color: rgba(52, 211, 153, 0.65);
+  color: #ecfdf5;
+}
+
+.vh-btn-close {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #fecaca;
+}
+
+.vh-btn-close:hover {
+  background: rgba(239, 68, 68, 0.32);
+}
+
+/* KPI Strip */
+.vh-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 10px;
+  padding: 10px 18px;
+  background: rgba(9, 15, 25, 0.85);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+}
+
+.vh-kpi {
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.vh-kpi-label {
+  font-size: 11px;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.vh-kpi-val {
+  font-size: 19px;
+  font-weight: 800;
+  color: #f8fafc;
+  margin-top: 2px;
+}
+
+.vh-kpi-val.verde { color: #34d399; }
+.vh-kpi-val.ouro { color: #fbbf24; }
+.vh-kpi-val.azul { color: #38bdf8; }
+
+/* Corpo rolável */
+.vh-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 14px 18px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* Pop-up em tempo real de Carregamento na Base Fundo 14 */
+.vh-loading-popups {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.vh-loading-popups:empty {
+  display: none;
+}
+
+.vh-load-popup {
+  flex: 1 1 320px;
+  max-width: 520px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(6, 78, 59, 0.92) 0%, rgba(15, 23, 42, 0.96) 100%);
+  border: 1.5px solid rgba(52, 211, 153, 0.65);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.vh-load-popup.alerta {
+  background: linear-gradient(135deg, rgba(127, 29, 29, 0.94) 0%, rgba(15, 23, 42, 0.96) 100%);
+  border-color: rgba(248, 113, 113, 0.85);
+}
+
+.vh-load-crono {
+  font-size: 26px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: #6ee7b7;
+  min-width: 82px;
+  text-align: center;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+}
+
+.vh-load-popup.alerta .vh-load-crono {
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.55);
+}
+
+.vh-load-info {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.vh-load-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.vh-load-meta {
+  font-size: 12px;
+  color: #cbd5e1;
+  margin-top: 2px;
+}
+
+.vh-load-bar {
+  margin-top: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.8);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.vh-load-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #10b981, #fbbf24);
+  transition: width 0.5s linear;
+}
+
+.vh-load-popup.alerta .vh-load-bar-fill {
+  background: linear-gradient(90deg, #f97316, #ef4444);
+}
+
+/* ==================== ARENA 3D ANIMADA (ESTILO JOGO DE TELEMETRIA) ==================== */
+.vh-arena {
+  position: relative;
+  min-height: 410px;
+  border-radius: 20px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background:
+    radial-gradient(45% 60% at 12% 52%, rgba(16, 185, 129, 0.14) 0%, transparent 70%),
+    radial-gradient(45% 60% at 88% 52%, rgba(234, 179, 8, 0.14) 0%, transparent 70%),
+    linear-gradient(180deg, #091322 0%, #0d1b2d 48%, #07101c 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 18px 40px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 230px 1fr 240px;
+  gap: 0;
+}
+
+/* Estações laterais (Base Fundo 14 à esquerda, Roça/Trator à direita) */
+.vh-station {
+  position: relative;
+  z-index: 3;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: rgba(6, 12, 22, 0.72);
+  border-right: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.vh-station.roca {
+  border-right: 0;
+  border-left: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.vh-station-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.vh-station-tag {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #34d399;
+}
+
+.vh-station.roca .vh-station-tag {
+  color: #fbbf24;
+}
+
+.vh-station-name {
+  font-size: 15px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.vh-station-img {
+  width: 100%;
+  max-height: 165px;
+  object-fit: contain;
+  border-radius: 14px;
+  background: #000;
+  mix-blend-mode: lighten;
+  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.7));
+  margin: 6px 0;
+}
+
+.vh-station-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vh-chip-stat {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 9px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.vh-chip-stat b {
+  color: #f8fafc;
+  font-size: 12px;
+}
+
+/* Rodovia Dupla Central */
+.vh-highway {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 16px 14px;
+  min-width: 340px;
+}
+
+.vh-lane {
+  position: relative;
+  flex: 1 1 50%;
+  min-height: 175px;
+  display: flex;
+  align-items: flex-end;
+  padding-bottom: 18px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.35) 0%, rgba(15, 23, 42, 0.78) 65%, rgba(30, 41, 59, 0.92) 100%);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  overflow: visible;
+}
+
+.vh-lane + .vh-lane {
+  margin-top: 12px;
+}
+
+.vh-lane-label {
+  position: absolute;
+  top: 8px;
+  left: 12px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #6ee7b7;
+  opacity: 0.9;
+  z-index: 2;
+}
+
+.vh-lane.volta .vh-lane-label {
+  color: #7dd3fc;
+}
+
+/* Asfalto + faixas animadas GPU */
+.vh-asphalt {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 44px;
+  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+  border-top: 2px solid rgba(250, 204, 21, 0.35);
+  overflow: hidden;
+  border-radius: 0 0 13px 13px;
+}
+
+.vh-lane.volta .vh-asphalt {
+  border-top-color: rgba(56, 189, 248, 0.35);
+}
+
+.vh-dashes {
+  position: absolute;
+  top: 50%;
+  left: -60px;
+  right: -60px;
+  height: 4px;
+  margin-top: -2px;
+  background: repeating-linear-gradient(90deg, rgba(250, 204, 21, 0.65) 0 28px, transparent 28px 56px);
+  animation: vhRoadRight 1.6s linear infinite;
+}
+
+.vh-lane.volta .vh-dashes {
+  background: repeating-linear-gradient(90deg, rgba(56, 189, 248, 0.65) 0 28px, transparent 28px 56px);
+  animation: vhRoadLeft 1.6s linear infinite;
+}
+
+@keyframes vhRoadRight {
+  from { transform: translateX(0); }
+  to { transform: translateX(56px); }
+}
+
+@keyframes vhRoadLeft {
+  from { transform: translateX(0); }
+  to { transform: translateX(-56px); }
+}
+
+/* Caminhão Scania 9 Eixos 3D no palco */
+.vh-truck-actor {
+  position: absolute;
+  bottom: 14px;
+  width: 210px;
+  z-index: 6;
+  transition: left 0.85s ease-out;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: pointer;
+}
+
+.vh-truck-actor:hover {
+  z-index: 12;
+}
+
+/* Balão HUD flutuante logo acima do caminhão */
+.vh-hud-bubble {
+  width: 224px;
+  padding: 7px 9px;
+  border-radius: 12px;
+  background: rgba(7, 13, 24, 0.94);
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.65);
+  margin-bottom: 4px;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.vh-hud-bubble.fase-carregando { border-color: #10b981; }
+.vh-hud-bubble.fase-aguardando_carregamento { border-color: #f59e0b; }
+.vh-hud-bubble.fase-aguardando_descarregamento { border-color: #f97316; }
+.vh-hud-bubble.fase-descarregando { border-color: #eab308; }
+.vh-hud-bubble.fase-volta_vazio { border-color: #38bdf8; }
+
+.vh-hud-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.vh-hud-frota {
+  color: #fde047;
+  font-size: 12px;
+}
+
+.vh-hud-vel {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+}
+
+.vh-hud-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.vh-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(30, 41, 59, 0.92);
+  color: #e2e8f0;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.vh-tag.destaque {
+  background: rgba(16, 185, 129, 0.25);
+  color: #6ee7b7;
+}
+
+.vh-tag.alerta {
+  background: rgba(245, 158, 11, 0.25);
+  color: #fde68a;
+}
+
+.vh-tag.trator {
+  background: rgba(234, 179, 8, 0.22);
+  color: #fef08a;
+}
+
+/* Sprite 3D do Scania 9 Eixos */
+.vh-truck-sprite-wrap {
+  position: relative;
+  width: 176px;
+  height: 82px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.vh-truck-actor.movendo .vh-truck-sprite-wrap {
+  animation: vhBounce 0.45s ease-in-out infinite alternate;
+}
+
+@keyframes vhBounce {
+  from { transform: translateY(0); }
+  to { transform: translateY(-2px); }
+}
+
+.vh-truck-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 10px;
+  filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.85));
+}
+
+/* Na pista de ida, o Scania original olha para a esquerda -> espelha para olhar rumo à direita (Roça) */
+.vh-truck-actor.dir-ida .vh-truck-img {
+  transform: scaleX(-1);
+}
+
+/* Na pista de volta, olha naturalmente para a esquerda (Base Fundo 14) */
+.vh-truck-actor.dir-volta .vh-truck-img {
+  transform: scaleX(1);
+}
+
+.vh-tank-meter {
+  width: 120px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+  margin-top: 2px;
+}
+
+.vh-tank-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #10b981, #eab308);
+  transition: width 0.5s ease;
+}
+
+/* Painéis inferiores: Frota Ativa & Histórico de Ciclos */
+.vh-grid-bottom {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.vh-card {
+  border-radius: 16px;
+  background: rgba(12, 20, 33, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vh-card h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.vh-table-wrap {
+  overflow-x: auto;
+}
+
+.vh-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.vh-table th {
+  text-align: left;
+  padding: 7px 8px;
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 700;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  white-space: nowrap;
+}
+
+.vh-table td {
+  padding: 7px 8px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.09);
+  color: #e2e8f0;
+  white-space: nowrap;
+}
+
+.vh-table tr:hover td {
+  background: rgba(30, 41, 59, 0.45);
+}
+
+.vh-empty {
+  padding: 20px 12px;
+  text-align: center;
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+@media (max-width: 1024px) {
+  .vh-arena {
+    grid-template-columns: 1fr;
+  }
+  .vh-station {
+    border-right: 0;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  }
+  .vh-station.roca {
+    border-left: 0;
+    border-top: 1px solid rgba(148, 163, 184, 0.16);
+  }
+  .vh-grid-bottom {
+    grid-template-columns: 1fr;
+  }
+}
