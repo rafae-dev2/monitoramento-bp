@@ -1,19 +1,35 @@
-/* Interface 3D Animada — Monitoramento dos Caminhões da Vinhaça (Scania 9 Eixos · Base Fundo 14) */
+/* Interface 3D Animada — Monitoramento dos Caminhões da Vinhaça (Scania 9 Eixos · Base Fundo 14)
+ * Suporta tanto modo overlay quanto aba dedicada multi-monitor (/vinhaca.html) sincronizada em tempo real
+ * com o mapa principal via BroadcastChannel + localStorage. */
 (function () {
   'use strict';
 
   var TrackerMod = window.MonitoramentoVinhacaTracker;
   if (!TrackerMod) return;
 
+  var LIVE_CHANNEL = 'bp-vinhaca-live-v1';
+  var LIVE_STORAGE_KEY = 'bp_vinhaca_live_feed_v1';
+
   var trackerReal = TrackerMod.criarTracker({ persistir: true });
   var simulador = null;
   var modoSimulacao = false;
-  var velocidadeSim = 20; // segundos simulados por segundo real no modo demonstração
+  var modoPaginaDedicada = false;
+  var velocidadeSim = 20;
   var aberto = false;
   var timerTick = null;
   var ultimaFrotaReal = [];
-  var ultimoTsReal = Date.now();
+  var ultimoTsReal = 0;
+  var ultimaSincroniaMapaTs = 0;
   var overlayEl = null;
+  var canal = null;
+
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      canal = new BroadcastChannel(LIVE_CHANNEL);
+    }
+  } catch (_err) {
+    canal = null;
+  }
 
   function esc(s) {
     return String(s == null ? '' : s)
@@ -23,28 +39,124 @@
       .replace(/"/g, '&quot;');
   }
 
+  function compactarEquipamento(e) {
+    return {
+      id: e.id != null ? String(e.id) : '',
+      numero: e.numero != null ? String(e.numero) : '',
+      nome: e.nome || '',
+      tipo: e.tipo || '',
+      tipoCompleto: e.tipoCompleto || '',
+      grupoEquipamento: e.grupoEquipamento || '',
+      descGrupoEquipamento: e.descGrupoEquipamento || '',
+      frente: e.frente || '',
+      operacao: e.operacao || e.descOperacao || '',
+      cdOperacao: e.cdOperacao != null ? String(e.cdOperacao) : '',
+      operador: e.operador || '',
+      velocidade: Number(e.velocidade || e.vlVelocidade || 0) || 0,
+      cdFazenda: e.cdFazenda != null ? String(e.cdFazenda) : '',
+      descFazenda: e.descFazenda || '',
+      local: e.local || '',
+      lat: e.lat != null ? e.lat : e.latitude,
+      lon: e.lon != null ? e.lon : (e.lng != null ? e.lng : e.longitude),
+      geohash: e.geohash || ''
+    };
+  }
+
+  function transmitirFrotaAoVivo(listaRelevante, ts) {
+    var payload = { type: 'frota', ts: ts, lista: listaRelevante };
+    if (canal) {
+      try { canal.postMessage(payload); } catch (_err) { /* ignore */ }
+    }
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(LIVE_STORAGE_KEY, JSON.stringify({ ts: ts, lista: listaRelevante }));
+      }
+    } catch (_err) { /* ignore quota */ }
+  }
+
+  function carregarSnapshotArmazenado() {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      var raw = localStorage.getItem(LIVE_STORAGE_KEY);
+      if (!raw) return;
+      var data = JSON.parse(raw);
+      if (!data || !Array.isArray(data.lista)) return;
+      if (data.ts && Date.now() - Number(data.ts) > 15 * 60 * 1000) return;
+      ultimaFrotaReal = data.lista;
+      ultimoTsReal = Number(data.ts) || Date.now();
+      ultimaSincroniaMapaTs = ultimoTsReal;
+      if (data.lista.some(TrackerMod.ehCaminhaoVinhaca)) {
+        trackerReal.processarFrota(data.lista, ultimoTsReal);
+      }
+    } catch (_err) { /* ignore */ }
+  }
+
+  if (canal) {
+    canal.onmessage = function (ev) {
+      var msg = ev && ev.data;
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'frota' && Array.isArray(msg.lista)) {
+        ultimaFrotaReal = msg.lista;
+        ultimoTsReal = Number(msg.ts) || Date.now();
+        ultimaSincroniaMapaTs = Date.now();
+        if (msg.lista.some(TrackerMod.ehCaminhaoVinhaca)) {
+          trackerReal.processarFrota(msg.lista, ultimoTsReal);
+        }
+        if (aberto && !modoSimulacao) renderizar();
+      } else if (msg.type === 'pedir-frota' && !modoPaginaDedicada && ultimaFrotaReal.length) {
+        transmitirFrotaAoVivo(ultimaFrotaReal, ultimoTsReal || Date.now());
+      } else if (msg.type === 'focar-mapa' && !modoPaginaDedicada && msg.idEquipamento) {
+        if (window.MonitoramentoMapa && typeof window.MonitoramentoMapa.focarEquipamento === 'function') {
+          window.MonitoramentoMapa.focarEquipamento(msg.idEquipamento);
+        } else if (window.MonitoramentoAlertas && typeof window.MonitoramentoAlertas.focarNoMapa === 'function') {
+          window.MonitoramentoAlertas.focarNoMapa(msg.idEquipamento);
+        }
+      }
+    };
+  }
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('storage', function (ev) {
+      if (ev.key === LIVE_STORAGE_KEY && ev.newValue && modoPaginaDedicada) {
+        carregarSnapshotArmazenado();
+        if (aberto && !modoSimulacao) renderizar();
+      }
+    });
+  }
+
+  function alternarTelaCheia() {
+    try {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
+      } else {
+        document.exitFullscreen && document.exitFullscreen();
+      }
+    } catch (_err) { /* ignore */ }
+  }
+
   function criarOverlay() {
     if (overlayEl) return overlayEl;
     var div = document.createElement('section');
     div.id = 'vinhaca-overlay';
-    div.className = 'hide';
-    div.setAttribute('role', 'dialog');
-    div.setAttribute('aria-modal', 'true');
+    div.className = modoPaginaDedicada ? 'vh-standalone' : 'hide';
+    div.setAttribute('role', modoPaginaDedicada ? 'main' : 'dialog');
+    if (!modoPaginaDedicada) div.setAttribute('aria-modal', 'true');
     div.setAttribute('aria-label', 'Monitoramento 3D dos Caminhões da Vinhaça');
     div.innerHTML = [
       '<header class="vh-head">',
       '  <div class="vh-title-wrap">',
       '    <span id="vh-modo-badge" class="vh-badge-live"><span class="vh-dot"></span><span id="vh-modo-txt">AO VIVO SGPA</span></span>',
       '    <div>',
-      '      <h2 class="vh-title">🧪 Monitoramento Vinhaça 3D · Scania 9 Eixos</h2>',
-      '      <p class="vh-sub">Ciclo completo em tempo real: Base Fundo 14 → Ida Carregado → Fila / Descarga (Fundo + Trator) → Volta Base</p>',
+      '      <h1 class="vh-title">🧪 Monitoramento Vinhaça 3D · Scania 9 Eixos</h1>',
+      '      <p class="vh-sub" id="vh-sync-sub">Ciclo completo em tempo real: Base Fundo 14 → Ida Carregado → Fila / Descarga (Fundo + Trator) → Volta Base</p>',
       '    </div>',
       '  </div>',
       '  <div class="vh-controls">',
       '    <button type="button" id="vh-btn-real" class="vh-btn ativo">📡 Telemetria Real</button>',
       '    <button type="button" id="vh-btn-sim" class="vh-btn">🎮 Simular 3D Ao Vivo</button>',
       '    <button type="button" id="vh-btn-vel" class="vh-btn hide">⏩ 20x</button>',
-      '    <button type="button" id="vh-btn-fechar" class="vh-btn vh-btn-close" aria-label="Fechar monitoramento Vinhaça">✕ Fechar</button>',
+      '    <button type="button" id="vh-btn-fs" class="vh-btn" title="Alternar tela cheia (ideal para 2ª tela / TV)">⛶ Tela Cheia</button>',
+      (modoPaginaDedicada ? '' : '    <button type="button" id="vh-btn-fechar" class="vh-btn vh-btn-close" aria-label="Fechar monitoramento Vinhaça">✕ Fechar</button>'),
       '  </div>',
       '</header>',
       '<div class="vh-kpis" id="vh-kpis"></div>',
@@ -96,7 +208,9 @@
     document.body.appendChild(div);
     overlayEl = div;
 
-    div.querySelector('#vh-btn-fechar').addEventListener('click', fechar);
+    var btnFechar = div.querySelector('#vh-btn-fechar');
+    if (btnFechar) btnFechar.addEventListener('click', fechar);
+    div.querySelector('#vh-btn-fs').addEventListener('click', alternarTelaCheia);
     div.querySelector('#vh-btn-real').addEventListener('click', function () {
       modoSimulacao = false;
       atualizarBotoesModo();
@@ -113,9 +227,11 @@
       atualizarBotoesModo();
     });
 
-    document.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Escape' && aberto) fechar();
-    });
+    if (!modoPaginaDedicada) {
+      document.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape' && aberto) fechar();
+      });
+    }
 
     return overlayEl;
   }
@@ -128,7 +244,7 @@
     var btnSim = overlayEl.querySelector('#vh-btn-sim');
     var btnVel = overlayEl.querySelector('#vh-btn-vel');
     badge.classList.toggle('sim', modoSimulacao);
-    txt.textContent = modoSimulacao ? 'SIMULAÇÃO 3D' : 'AO VIVO SGPA';
+    txt.textContent = modoSimulacao ? 'SIMULAÇÃO 3D' : 'AO VIVO · MAPA';
     btnReal.classList.toggle('ativo', !modoSimulacao);
     btnSim.classList.toggle('ativo', modoSimulacao);
     btnVel.classList.toggle('hide', !modoSimulacao);
@@ -149,6 +265,12 @@
 
   function focarNoMapa(idEquipamento) {
     if (!idEquipamento) return;
+    if (modoPaginaDedicada) {
+      if (canal) {
+        try { canal.postMessage({ type: 'focar-mapa', idEquipamento: idEquipamento }); } catch (_err) { /* ignore */ }
+      }
+      return;
+    }
     fechar();
     if (window.MonitoramentoMapa && typeof window.MonitoramentoMapa.focarEquipamento === 'function') {
       window.MonitoramentoMapa.focarEquipamento(idEquipamento);
@@ -177,7 +299,6 @@
     }
     if (c.fase === F.AGUARDANDO_DESCARREGAMENTO) return Math.max(60, Math.min(76, 65 - idxNaPista * 7));
     if (c.fase === F.DESCARREGANDO) return Math.max(62, Math.min(78, 72 - idxNaPista * 7));
-    // Volta vazio: vai da direita (72%) para a esquerda (8%)
     var pVolta = 72 - (c.progressoFase || 0.5) * 60 + espalhamento * 0.4;
     return Math.max(6, Math.min(74, pVolta));
   }
@@ -212,13 +333,16 @@
     if (tv.volta_vazio > 0) {
       tags.push('<span class="vh-tag">↩ Volta: ' + esc(TrackerMod.formatarMin(tv.volta_vazio)) + '</span>');
     }
+    if (typeof c.distanciaBaseKm === 'number' && c.distanciaBaseKm > 0.05) {
+      tags.push('<span class="vh-tag">📍 ' + esc(c.distanciaBaseKm.toFixed(1)) + ' km da Base 14</span>');
+    }
 
     var movendo = c.velocidade > 3 || c.fase === TrackerMod.FASES.IDA_CARREGADO || c.fase === TrackerMod.FASES.VOLTA_VAZIO;
     var nivel = calcularNivelTanque(c);
     var velTxt = c.velocidade > 0 ? c.velocidade + ' km/h' : (c.metaFase ? c.metaFase.curto : '');
 
     return [
-      '<div class="vh-truck-actor dir-' + direcao + (movendo ? ' movendo' : '') + '" style="left:' + leftPct.toFixed(1) + '%" data-eq="' + esc(c.idEquipamento || c.numero) + '" title="Clique para focar no mapa">',
+      '<div class="vh-truck-actor dir-' + direcao + (movendo ? ' movendo' : '') + '" style="left:' + leftPct.toFixed(1) + '%" data-eq="' + esc(c.idEquipamento || c.numero) + '" title="Clique para focar no mapa principal">',
       '  <div class="vh-hud-bubble fase-' + esc(c.fase) + '">',
       '    <div class="vh-hud-top">',
       '      <span class="vh-hud-frota">Frota ' + esc(c.numero) + ' · Ciclo #' + esc(c.cicloNumero || 1) + '</span>',
@@ -241,7 +365,18 @@
     var historico = dados.historico || [];
     var F = TrackerMod.FASES;
 
-    // 1) KPIs
+    var syncSub = overlayEl.querySelector('#vh-sync-sub');
+    if (syncSub) {
+      if (modoSimulacao) {
+        syncSub.textContent = 'Modo Simulação 3D (' + velocidadeSim + 'x) · Clique em "📡 Telemetria Real" para acompanhar o mapa ao vivo';
+      } else if (ultimaSincroniaMapaTs) {
+        var atrasoSeg = Math.max(0, Math.round((Date.now() - ultimaSincroniaMapaTs) / 1000));
+        syncSub.textContent = '🟢 Sincronizado em tempo real com o mapa principal (atualizado há ' + atrasoSeg + 's) · Base Fundo 14 ↔ Roça';
+      } else {
+        syncSub.textContent = '🟡 Aguardando sinal da aba do mapa principal · Mantenha o Monitoramento BP aberto para receber a telemetria ao vivo';
+      }
+    }
+
     var carregandoLista = ativos.filter(function (c) { return c.fase === F.CARREGANDO; });
     var filaBase = ativos.filter(function (c) { return c.fase === F.AGUARDANDO_CARREGAMENTO; });
     var emTransito = ativos.filter(function (c) { return c.fase === F.IDA_CARREGADO || c.fase === F.VOLTA_VAZIO; });
@@ -259,7 +394,6 @@
       '<div class="vh-kpi"><div class="vh-kpi-label">Tempo Médio Ciclo</div><div class="vh-kpi-val">' + (mediaCicloMs ? esc(TrackerMod.formatarMin(mediaCicloMs)) : '—') + '</div></div>'
     ].join('');
 
-    // 2) Pop-up em tempo real para caminhões carregando na Base Fundo 14
     overlayEl.querySelector('#vh-loading-popups').innerHTML = carregandoLista.map(function (c) {
       var ms = (c.temposVivos && c.temposVivos.carregando) || 0;
       var pct = Math.min(100, (ms / (TrackerMod.LIMITE_CARREGAMENTO_MIN * 60 * 1000)) * 100);
@@ -276,7 +410,6 @@
       ].join('');
     }).join('');
 
-    // 3) Estatísticas das estações laterais
     overlayEl.querySelector('#vh-base-stats').innerHTML = [
       '<div class="vh-chip-stat"><span>⏳ Aguardando Carreg.</span><b>' + filaBase.length + '</b></div>',
       '<div class="vh-chip-stat"><span>⛽ Carregando Agora</span><b>' + carregandoLista.length + '</b></div>',
@@ -296,7 +429,6 @@
       '<div class="vh-chip-stat"><span>🚜 Trator(es)</span><b>' + esc(tratoresAtivos.length ? tratoresAtivos.join(', ') : 'Auto-detect') + '</b></div>'
     ].join('');
 
-    // 4) Caminhões 3D nas duas pistas
     var pistaIda = ativos.filter(function (c) { return c.fase !== F.VOLTA_VAZIO; });
     var pistaVolta = ativos.filter(function (c) { return c.fase === F.VOLTA_VAZIO; });
 
@@ -308,18 +440,16 @@
       return renderizarTruckHtml(c, calcularPosicaoPista(c, i, pistaVolta.length), 'volta');
     }).join('');
 
-    // Clique no caminhão foca no mapa principal
     overlayEl.querySelectorAll('.vh-truck-actor').forEach(function (elTruck) {
       elTruck.addEventListener('click', function () {
         if (!modoSimulacao) focarNoMapa(elTruck.getAttribute('data-eq'));
       });
     });
 
-    // 5) Tabela de Frota Ativa
     overlayEl.querySelector('#vh-ativos-count').textContent = String(ativos.length);
     if (!ativos.length) {
       overlayEl.querySelector('#vh-tabela-ativos').innerHTML =
-        '<div class="vh-empty">Nenhum caminhão da Vinhaça transmitindo agora na telemetria SGPA.<br>Clique em <b>🎮 Simular 3D Ao Vivo</b> acima para ver a animação completa dos Scania 9 eixos!</div>';
+        '<div class="vh-empty">Nenhum caminhão da Vinhaça transmitindo agora na telemetria SGPA.<br>Assim que um caminhão da Vinhaça se mover no mapa principal, ele aparecerá aqui em tempo real.<br>Ou clique em <b>🎮 Simular 3D Ao Vivo</b> acima para testar a animação dos Scania 9 eixos!</div>';
     } else {
       overlayEl.querySelector('#vh-tabela-ativos').innerHTML = [
         '<table class="vh-table"><thead><tr>',
@@ -344,7 +474,6 @@
       ].join('');
     }
 
-    // 6) Tabela de Ciclos Fechados
     overlayEl.querySelector('#vh-hist-count').textContent = String(historico.length);
     if (!historico.length) {
       overlayEl.querySelector('#vh-tabela-hist').innerHTML =
@@ -407,7 +536,31 @@
     iniciarTicker();
   }
 
+  function iniciarPaginaDedicada() {
+    modoPaginaDedicada = true;
+    carregarSnapshotArmazenado();
+    criarOverlay();
+    aberto = true;
+    modoSimulacao = false; // Inicia sempre escutando a telemetria real do mapa
+    overlayEl.classList.remove('hide');
+    atualizarBotoesModo();
+    renderizar();
+    iniciarTicker();
+    if (canal) {
+      try { canal.postMessage({ type: 'pedir-frota' }); } catch (_err) { /* ignore */ }
+    }
+  }
+
+  function abrirNovaAba() {
+    var win = window.open('/vinhaca.html', '_blank', 'noopener');
+    if (!win) {
+      // Fallback caso o navegador bloqueie pop-up
+      abrir();
+    }
+  }
+
   function fechar() {
+    if (modoPaginaDedicada) return;
     aberto = false;
     pararTicker();
     if (overlayEl) overlayEl.classList.add('hide');
@@ -415,22 +568,35 @@
 
   function atualizarFrota(frotaMapaOuLista, ts) {
     ultimoTsReal = Number(ts) || Date.now();
+    ultimaSincroniaMapaTs = Date.now();
     var lista = [];
     if (frotaMapaOuLista instanceof Map) {
       frotaMapaOuLista.forEach(function (v) { if (v) lista.push(v); });
     } else if (Array.isArray(frotaMapaOuLista)) {
       lista = frotaMapaOuLista;
     }
-    ultimaFrotaReal = lista;
-    var temVinhaca = lista.some(TrackerMod.ehCaminhaoVinhaca);
-    if (temVinhaca) {
-      trackerReal.processarFrota(lista, ultimoTsReal);
-      if (aberto && !modoSimulacao) renderizar();
+    var relevantes = [];
+    for (var i = 0; i < lista.length; i += 1) {
+      var eq = lista[i];
+      if (TrackerMod.ehCaminhaoVinhaca(eq) || TrackerMod.ehTratorVinhaca(eq)) {
+        relevantes.push(compactarEquipamento(eq));
+      }
     }
+    ultimaFrotaReal = relevantes;
+    var temVinhaca = relevantes.some(TrackerMod.ehCaminhaoVinhaca);
+    if (temVinhaca) {
+      trackerReal.processarFrota(relevantes, ultimoTsReal);
+    }
+    if (!modoPaginaDedicada && relevantes.length) {
+      transmitirFrotaAoVivo(relevantes, ultimoTsReal);
+    }
+    if (aberto && !modoSimulacao) renderizar();
   }
 
   window.MonitoramentoVinhacaUI = {
     abrir: abrir,
+    abrirNovaAba: abrirNovaAba,
+    iniciarPaginaDedicada: iniciarPaginaDedicada,
     fechar: fechar,
     atualizarFrota: atualizarFrota,
     estaAberto: function () { return aberto; },

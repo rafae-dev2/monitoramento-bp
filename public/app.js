@@ -487,6 +487,16 @@
 
   $('btn-menu').addEventListener('click', () => (el.menu.classList.contains('hide') ? abrirModalAcessivel(el.menu, '#menu-fechar-x') : fecharModaisAcessiveis()));
   $('btn-portal').addEventListener('click', () => {});
+  if ($('btn-vinhaca-bar')) {
+    $('btn-vinhaca-bar').addEventListener('click', () => {
+      if (ALERTAS_ON && !alertasLigados && session) ligarAlertas();
+      if (window.MonitoramentoVinhacaUI && typeof window.MonitoramentoVinhacaUI.abrirNovaAba === 'function') {
+        window.MonitoramentoVinhacaUI.abrirNovaAba();
+      } else {
+        window.open('/vinhaca.html', '_blank', 'noopener');
+      }
+    });
+  }
   if ($('btn-chamados-bar')) {
     $('btn-chamados-bar').addEventListener('click', () => {
       if (ALERTAS_ON && !alertasLigados && session) ligarAlertas();
@@ -639,8 +649,10 @@
     }
     if (act === 'vinhaca') {
       if (ALERTAS_ON && !alertasLigados && session) ligarAlertas();
-      if (window.MonitoramentoVinhacaUI && typeof window.MonitoramentoVinhacaUI.abrir === 'function') {
-        window.MonitoramentoVinhacaUI.abrir();
+      if (window.MonitoramentoVinhacaUI && typeof window.MonitoramentoVinhacaUI.abrirNovaAba === 'function') {
+        window.MonitoramentoVinhacaUI.abrirNovaAba();
+      } else {
+        window.open('/vinhaca.html', '_blank', 'noopener');
       }
     }
     if (act === 'alocoa' && ALERTAS_ON) {

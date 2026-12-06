@@ -1064,7 +1064,8 @@ code {
     padding-top: calc(5px + env(safe-area-inset-top));
   }
   .coa-sev,
-  #btn-tema-bar {
+  #btn-tema-bar,
+  #btn-vinhaca-bar {
     display: none;
   }
   .coa-pill {

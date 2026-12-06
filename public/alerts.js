@@ -1468,6 +1468,9 @@
       if (houveMonitoramento) {
         const tsAguardando = agora();
         atualizarFrentesInferidas(tsAguardando);
+        if (typeof window !== 'undefined' && window.MonitoramentoVinhacaUI && typeof window.MonitoramentoVinhacaUI.atualizarFrota === 'function') {
+          try { window.MonitoramentoVinhacaUI.atualizarFrota(frota, tsAguardando); } catch {}
+        }
         const observacaoAnterior = observacaoEmAvaliacao;
         const avaliacaoAnterior = avaliacaoSoTempo;
         try {

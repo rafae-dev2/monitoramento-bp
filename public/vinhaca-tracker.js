@@ -304,6 +304,7 @@
     var ativos = new Map(); // numero => cicloAtual
     var historico = [];     // ciclos fechados (mais recente primeiro)
     var contadorCiclos = new Map(); // numero => count
+    var baseFundo14Pos = null; // { lat, lon } aprendido automaticamente na Base Fundo 14
 
     function salvar() {
       if (!persistir) return;
@@ -312,7 +313,8 @@
           ts: Date.now(),
           ativos: Array.from(ativos.entries()),
           historico: historico.slice(0, 120),
-          contador: Array.from(contadorCiclos.entries())
+          contador: Array.from(contadorCiclos.entries()),
+          basePos: baseFundo14Pos
         };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
       } catch (_err) { /* ignore quota */ }
@@ -327,6 +329,9 @@
         if (!data || typeof data !== 'object') return;
         // Descarta estado muito antigo (> 14 horas)
         if (data.ts && Date.now() - Number(data.ts) > 14 * 3600 * 1000) return;
+        if (data.basePos && Number.isFinite(data.basePos.lat) && Number.isFinite(data.basePos.lon)) {
+          baseFundo14Pos = data.basePos;
+        }
         if (Array.isArray(data.ativos)) {
           data.ativos.forEach(function (pair) {
             if (Array.isArray(pair) && pair[0] && pair[1]) ativos.set(String(pair[0]), pair[1]);
@@ -382,6 +387,11 @@
         var num = numeroLimpo(e);
         if (!num) continue;
 
+        var pos = coordsDoEquipamento(e);
+        if (pos && naBaseFundo14(e)) {
+          baseFundo14Pos = pos;
+        }
+
         var trator = encontrarTratorProximo(e, lista);
         var ciclo = ativos.get(num);
         var novaFase = classificarFase(e, ciclo, trator);
@@ -422,8 +432,30 @@
           }
         }
 
+        if (pos) {
+          if (ciclo.ultimaPos) {
+            var dPasso = distanciaKm(ciclo.ultimaPos, pos);
+            if (dPasso !== null && dPasso >= 0.005 && dPasso <= 15) {
+              ciclo.distanciaPercorridaKm = Number(((ciclo.distanciaPercorridaKm || 0) + dPasso).toFixed(3));
+              ciclo.ultimoMovimentoTs = ts;
+              mudou = true;
+            }
+          }
+          ciclo.ultimaPos = pos;
+          if (baseFundo14Pos) {
+            var dBase = distanciaKm(baseFundo14Pos, pos);
+            if (dBase !== null) {
+              ciclo.distanciaBaseKm = Number(dBase.toFixed(2));
+              if (dBase > (ciclo.distanciaMaxBaseKm || 0)) {
+                ciclo.distanciaMaxBaseKm = Number(dBase.toFixed(2));
+              }
+            }
+          }
+        }
+
         if (novaFase === FASES.DESCARREGANDO) {
           ciclo.descarregou = true;
+          if (pos) ciclo.destPos = pos;
           var fundo = extrairFundoRotulo(e);
           if (fundo && extrairCodigoFundo(e) !== '14') {
             ciclo.fundoDestino = fundo;
@@ -433,6 +465,7 @@
             ciclo.tratorNome = trator.nome || ('Trator ' + trator.numero);
           }
         } else if (novaFase === FASES.AGUARDANDO_DESCARREGAMENTO) {
+          if (pos) ciclo.destPos = pos;
           var fundoFila = extrairFundoRotulo(e);
           if (fundoFila && extrairCodigoFundo(e) !== '14') {
             ciclo.fundoDestino = fundoFila;
@@ -462,7 +495,7 @@
       var ts = Number(agoraTs) || Date.now();
       var out = [];
       ativos.forEach(function (c) {
-        var extra = Math.max(0, Math.min(15 * 60 * 1000, ts - (c.ultimoTs || ts)));
+        var extra = Math.max(0, Math.min(120 * 60 * 1000, ts - (c.ultimoTs || ts)));
         var temposVivos = Object.assign({}, c.tempos);
         if (Object.prototype.hasOwnProperty.call(temposVivos, c.fase)) {
           temposVivos[c.fase] += extra;
@@ -475,9 +508,19 @@
         if (c.fase === FASES.CARREGANDO) {
           progressoFase = Math.min(1, tempoFaseAtualMs / (22 * 60 * 1000));
         } else if (c.fase === FASES.IDA_CARREGADO) {
-          progressoFase = Math.min(0.95, 0.08 + (tempoFaseAtualMs / (25 * 60 * 1000)) * 0.87);
+          if (baseFundo14Pos && typeof c.distanciaBaseKm === 'number' && c.distanciaBaseKm > 0.05) {
+            var refKmIda = Math.max(8, c.distanciaMaxBaseKm || 12);
+            progressoFase = Math.min(0.95, 0.08 + Math.min(1, c.distanciaBaseKm / refKmIda) * 0.87);
+          } else {
+            progressoFase = Math.min(0.95, 0.08 + (tempoFaseAtualMs / (25 * 60 * 1000)) * 0.87);
+          }
         } else if (c.fase === FASES.VOLTA_VAZIO) {
-          progressoFase = Math.min(0.95, 0.08 + (tempoFaseAtualMs / (22 * 60 * 1000)) * 0.87);
+          if (baseFundo14Pos && typeof c.distanciaBaseKm === 'number' && (c.distanciaMaxBaseKm || 0) > 0.2) {
+            var fracaoRetorno = 1 - Math.min(1, c.distanciaBaseKm / Math.max(1, c.distanciaMaxBaseKm));
+            progressoFase = Math.min(0.95, 0.08 + Math.max(0, fracaoRetorno) * 0.87);
+          } else {
+            progressoFase = Math.min(0.95, 0.08 + (tempoFaseAtualMs / (22 * 60 * 1000)) * 0.87);
+          }
         } else if (c.fase === FASES.DESCARREGANDO) {
           progressoFase = Math.min(1, tempoFaseAtualMs / (18 * 60 * 1000));
         }
