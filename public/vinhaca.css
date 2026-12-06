@@ -1,4 +1,4 @@
-/* Monitoramento 3D Animado — Caminhões da Vinhaça (Scania 9 Eixos · Base Fundo 14 ↔ Roça) */
+/* Monitoramento 3D Realista — Caminhões da Vinhaça (Scania Branco 9 Eixos · Base Fundo 14 · Trator Azul T8) */
 
 #vinhaca-overlay {
   position: fixed;
@@ -7,9 +7,9 @@
   display: flex;
   flex-direction: column;
   background:
-    radial-gradient(65% 50% at 15% 10%, rgba(16, 185, 129, 0.16) 0%, transparent 60%),
-    radial-gradient(55% 45% at 88% 12%, rgba(234, 179, 8, 0.14) 0%, transparent 58%),
-    linear-gradient(180deg, #070d16 0%, #0b1422 52%, #060b12 100%);
+    radial-gradient(60% 45% at 14% 8%, rgba(16, 185, 129, 0.14) 0%, transparent 60%),
+    radial-gradient(55% 45% at 88% 10%, rgba(59, 130, 246, 0.14) 0%, transparent 58%),
+    linear-gradient(180deg, #060c14 0%, #0a1421 55%, #050a11 100%);
   color: #f1f5f9;
   font-family: 'Urbanist', system-ui, -apple-system, sans-serif;
   contain: layout style;
@@ -20,14 +20,14 @@
   display: none !important;
 }
 
-/* Cabeçalho Executivo */
+/* ==================== CABEÇALHO EXECUTIVO ==================== */
 .vh-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 18px;
-  background: linear-gradient(180deg, rgba(15, 25, 39, 0.98) 0%, rgba(9, 16, 26, 0.96) 100%);
+  padding: 11px 18px;
+  background: linear-gradient(180deg, rgba(13, 22, 36, 0.98) 0%, rgba(8, 15, 25, 0.97) 100%);
   border-bottom: 1px solid rgba(148, 163, 184, 0.18);
   flex-wrap: wrap;
 }
@@ -45,17 +45,17 @@
   padding: 4px 10px;
   border-radius: 999px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 800;
   letter-spacing: 0.05em;
   text-transform: uppercase;
   background: rgba(16, 185, 129, 0.18);
-  border: 1px solid rgba(16, 185, 129, 0.45);
+  border: 1px solid rgba(16, 185, 129, 0.5);
   color: #6ee7b7;
 }
 
 .vh-badge-live.sim {
   background: rgba(245, 158, 11, 0.18);
-  border-color: rgba(245, 158, 11, 0.45);
+  border-color: rgba(245, 158, 11, 0.5);
   color: #fde68a;
 }
 
@@ -64,17 +64,17 @@
   height: 8px;
   border-radius: 50%;
   background: currentColor;
-  animation: vhPulse 1.4s ease-in-out infinite;
+  animation: vhPulse 1.3s ease-in-out infinite;
 }
 
 @keyframes vhPulse {
   0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.4; transform: scale(0.8); }
+  50% { opacity: 0.35; transform: scale(0.75); }
 }
 
 .vh-title {
   margin: 0;
-  font-size: 17px;
+  font-size: 16.5px;
   font-weight: 800;
   letter-spacing: -0.01em;
   color: #f8fafc;
@@ -82,14 +82,14 @@
 
 .vh-sub {
   margin: 2px 0 0;
-  font-size: 12px;
+  font-size: 11.5px;
   color: #94a3b8;
 }
 
 .vh-controls {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   flex-wrap: wrap;
 }
 
@@ -97,25 +97,25 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 12px;
+  padding: 6px 11px;
   border-radius: 10px;
   border: 1px solid rgba(148, 163, 184, 0.25);
-  background: rgba(30, 41, 59, 0.85);
+  background: rgba(30, 41, 59, 0.88);
   color: #e2e8f0;
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease;
 }
 
 .vh-btn:hover {
-  background: rgba(51, 65, 85, 0.95);
-  border-color: rgba(250, 204, 21, 0.45);
+  background: rgba(51, 65, 85, 0.96);
+  border-color: rgba(250, 204, 21, 0.5);
 }
 
 .vh-btn.ativo {
   background: linear-gradient(135deg, rgba(16, 185, 129, 0.32), rgba(5, 150, 105, 0.22));
-  border-color: rgba(52, 211, 153, 0.65);
+  border-color: rgba(52, 211, 153, 0.7);
   color: #ecfdf5;
 }
 
@@ -125,58 +125,72 @@
   color: #fecaca;
 }
 
-.vh-btn-close:hover {
-  background: rgba(239, 68, 68, 0.32);
-}
-
-/* KPI Strip */
+/* ==================== KPI STRIP ==================== */
 .vh-kpis {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
-  gap: 10px;
-  padding: 10px 18px;
-  background: rgba(9, 15, 25, 0.85);
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 8px;
+  padding: 9px 18px;
+  background: rgba(8, 14, 24, 0.9);
   border-bottom: 1px solid rgba(148, 163, 184, 0.12);
 }
 
 .vh-kpi {
-  padding: 8px 12px;
-  border-radius: 12px;
+  padding: 7px 11px;
+  border-radius: 11px;
   background: rgba(15, 23, 42, 0.92);
-  border: 1px solid rgba(148, 163, 184, 0.16);
+  border: 1px solid rgba(148, 163, 184, 0.15);
 }
 
 .vh-kpi-label {
-  font-size: 11px;
+  font-size: 10.5px;
   color: #94a3b8;
   font-weight: 600;
 }
 
 .vh-kpi-val {
-  font-size: 19px;
+  font-size: 18px;
   font-weight: 800;
   color: #f8fafc;
-  margin-top: 2px;
+  margin-top: 1px;
 }
 
 .vh-kpi-val.verde { color: #34d399; }
 .vh-kpi-val.ouro { color: #fbbf24; }
 .vh-kpi-val.azul { color: #38bdf8; }
 
-/* Corpo rolável */
+/* ==================== CORPO ROLÁVEL ==================== */
 .vh-body {
   flex: 1 1 auto;
   overflow-y: auto;
-  padding: 14px 18px 24px;
+  padding: 12px 18px 24px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
-/* Pop-up em tempo real de Carregamento na Base Fundo 14 */
+.vh-filter-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 7px 12px;
+  border-radius: 11px;
+  background: rgba(15, 28, 46, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  font-size: 11.5px;
+  color: #cbd5e1;
+}
+
+.vh-filter-pill b {
+  color: #7dd3fc;
+}
+
+/* ==================== POP-UPS DE CARREGAMENTO EM TEMPO REAL ==================== */
 .vh-loading-popups {
   display: flex;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
@@ -186,38 +200,39 @@
 
 .vh-load-popup {
   flex: 1 1 320px;
-  max-width: 520px;
-  padding: 12px 16px;
-  border-radius: 16px;
-  background: linear-gradient(135deg, rgba(6, 78, 59, 0.92) 0%, rgba(15, 23, 42, 0.96) 100%);
-  border: 1.5px solid rgba(52, 211, 153, 0.65);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  max-width: 540px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(6, 78, 59, 0.94) 0%, rgba(15, 23, 42, 0.97) 100%);
+  border: 1.5px solid rgba(52, 211, 153, 0.72);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
 }
 
 .vh-load-popup.alerta {
-  background: linear-gradient(135deg, rgba(127, 29, 29, 0.94) 0%, rgba(15, 23, 42, 0.96) 100%);
-  border-color: rgba(248, 113, 113, 0.85);
+  background: linear-gradient(135deg, rgba(127, 29, 29, 0.95) 0%, rgba(15, 23, 42, 0.97) 100%);
+  border-color: rgba(248, 113, 113, 0.88);
 }
 
 .vh-load-crono {
-  font-size: 26px;
+  flex: none;
+  font-size: 24px;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
   color: #6ee7b7;
-  min-width: 82px;
+  min-width: 92px;
   text-align: center;
-  padding: 6px 10px;
-  border-radius: 12px;
-  background: rgba(0, 0, 0, 0.45);
-  border: 1px solid rgba(52, 211, 153, 0.35);
+  padding: 6px 12px;
+  border-radius: 11px;
+  background: rgba(0, 0, 0, 0.48);
+  border: 1px solid rgba(52, 211, 153, 0.4);
 }
 
 .vh-load-popup.alerta .vh-load-crono {
   color: #fca5a5;
-  border-color: rgba(248, 113, 113, 0.55);
+  border-color: rgba(248, 113, 113, 0.6);
 }
 
 .vh-load-info {
@@ -226,24 +241,24 @@
 }
 
 .vh-load-title {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 800;
   color: #f8fafc;
 }
 
 .vh-load-meta {
-  font-size: 12px;
+  font-size: 11.5px;
   color: #cbd5e1;
   margin-top: 2px;
 }
 
 .vh-load-bar {
-  margin-top: 8px;
-  height: 8px;
+  margin-top: 7px;
+  height: 7px;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.8);
+  background: rgba(15, 23, 42, 0.85);
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 .vh-load-bar-fill {
@@ -257,192 +272,374 @@
   background: linear-gradient(90deg, #f97316, #ef4444);
 }
 
-/* ==================== ARENA 3D ANIMADA (ESTILO JOGO DE TELEMETRIA) ==================== */
-.vh-arena {
+/* ==================== PALCO 3D PANORÂMICO (ESTILO JOGO DE TELEMETRIA REAL) ==================== */
+.vh-world {
   position: relative;
-  min-height: 410px;
   border-radius: 20px;
-  border: 1px solid rgba(148, 163, 184, 0.22);
+  border: 1px solid rgba(148, 163, 184, 0.24);
   background:
-    radial-gradient(45% 60% at 12% 52%, rgba(16, 185, 129, 0.14) 0%, transparent 70%),
-    radial-gradient(45% 60% at 88% 52%, rgba(234, 179, 8, 0.14) 0%, transparent 70%),
-    linear-gradient(180deg, #091322 0%, #0d1b2d 48%, #07101c 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 18px 40px rgba(0, 0, 0, 0.55);
-  overflow: hidden;
+    radial-gradient(35% 42% at 14% 25%, rgba(16, 185, 129, 0.16) 0%, transparent 72%),
+    radial-gradient(35% 45% at 86% 28%, rgba(37, 99, 235, 0.18) 0%, transparent 72%),
+    linear-gradient(180deg, #0b1628 0%, #102033 34%, #15251e 56%, #1f1b16 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 22px 48px rgba(0, 0, 0, 0.6);
+  overflow: visible;
   display: grid;
-  grid-template-columns: 230px 1fr 240px;
-  gap: 0;
+  grid-template-columns: 340px minmax(400px, 1fr) 370px;
+  align-items: stretch;
 }
 
-/* Estações laterais (Base Fundo 14 à esquerda, Roça/Trator à direita) */
-.vh-station {
+/* Faixa sutil de canavial no horizonte */
+.vh-world::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 92px;
+  border-radius: 20px 20px 0 0;
+  background:
+    repeating-linear-gradient(
+      95deg,
+      rgba(22, 101, 52, 0.18) 0 4px,
+      transparent 4px 14px
+    );
+  mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.85) 100%);
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* ==================== COLUNA ESQUERDA: BASE FUNDO 14 ==================== */
+.vh-zone-base {
   position: relative;
-  z-index: 3;
-  padding: 14px;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  background: rgba(6, 12, 22, 0.72);
-  border-right: 1px solid rgba(148, 163, 184, 0.16);
+  padding: 12px;
+  gap: 10px;
+  border-radius: 20px 0 0 20px;
+  background: linear-gradient(180deg, rgba(8, 18, 30, 0.72) 0%, rgba(18, 25, 34, 0.85) 100%);
+  border-right: 2px dashed rgba(250, 204, 21, 0.25);
 }
 
-.vh-station.roca {
-  border-right: 0;
-  border-left: 1px solid rgba(148, 163, 184, 0.16);
-}
-
-.vh-station-head {
+.vh-zone-header {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
-.vh-station-tag {
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #34d399;
-}
-
-.vh-station.roca .vh-station-tag {
-  color: #fbbf24;
-}
-
-.vh-station-name {
-  font-size: 15px;
+.vh-zone-title {
+  font-size: 13px;
   font-weight: 800;
   color: #f8fafc;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
-.vh-station-img {
+.vh-zone-badge {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.45);
+}
+
+.vh-zone-badge.roca {
+  background: rgba(59, 130, 246, 0.22);
+  color: #93c5fd;
+  border-color: rgba(59, 130, 246, 0.5);
+}
+
+/* Baia Real de Carregamento onde o Scania Branco ENTRA DENTRO */
+.vh-bay-stage {
+  position: relative;
+  border-radius: 16px;
+  background:
+    radial-gradient(65% 45% at 50% 82%, rgba(16, 185, 129, 0.16) 0%, transparent 72%),
+    linear-gradient(180deg, rgba(13, 25, 42, 0.65) 0%, rgba(25, 33, 44, 0.92) 72%, #242b35 100%);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px;
+}
+
+.vh-bay-stage.carregando-ativo {
+  border-color: rgba(52, 211, 153, 0.72);
+  box-shadow: inset 0 0 28px rgba(16, 185, 129, 0.18);
+}
+
+.vh-bay-status-bar {
+  position: relative;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.vh-bay-pill {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(7, 13, 24, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  color: #cbd5e1;
+}
+
+.vh-bay-stage.carregando-ativo .vh-bay-pill {
+  background: rgba(6, 78, 59, 0.94);
+  border-color: #34d399;
+  color: #a7f3d0;
+}
+
+.vh-bay-scene {
+  position: relative;
+  min-height: 218px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+/* Sprite transparente real da Base Fundo 14 (SEM caixa preta!) */
+.vh-base-building {
+  position: relative;
   width: 100%;
-  max-height: 165px;
+  height: 216px;
   object-fit: contain;
-  border-radius: 14px;
-  background: #000;
-  mix-blend-mode: lighten;
-  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.7));
-  margin: 6px 0;
+  object-position: center bottom;
+  z-index: 2;
+  filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.65));
+  pointer-events: none;
 }
 
-.vh-station-list {
+/* Caminhão Scania Branco estacionado DENTRO da Baia de Carregamento */
+.vh-bay-truck-slot {
+  position: absolute;
+  left: 33%;
+  right: 1%;
+  bottom: 12px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: pointer;
+}
+
+.vh-bay-truck-slot .vh-truck-img-raw {
+  width: 196px;
+  height: auto;
+  filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.85));
+}
+
+/* Mangote / Jato líquido animado descendo do pórtico direto para o tanque inox */
+.vh-pour-fx {
+  position: absolute;
+  top: 29%;
+  left: 44%;
+  width: 78px;
+  height: 98px;
+  z-index: 6;
+  pointer-events: none;
+}
+
+.vh-pour-stream {
+  stroke-dasharray: 9 6;
+  animation: vhLiquidFlow 0.55s linear infinite;
+}
+
+@keyframes vhLiquidFlow {
+  from { stroke-dashoffset: 30; }
+  to { stroke-dashoffset: 0; }
+}
+
+.vh-pour-splash {
+  animation: vhSplash 0.7s ease-in-out infinite alternate;
+  transform-origin: center;
+}
+
+@keyframes vhSplash {
+  from { opacity: 0.45; transform: scale(0.85); }
+  to { opacity: 1; transform: scale(1.22); }
+}
+
+/* Pátio de Aguarde (Carregamento na Base 14 ou Descarregamento na Roça) */
+.vh-wait-yard {
+  border-radius: 14px;
+  padding: 9px 10px;
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(245, 158, 11, 0.08) 0 8px,
+      rgba(15, 23, 42, 0.82) 8px 18px
+    );
+  border: 1.5px dashed rgba(245, 158, 11, 0.45);
+  min-height: 150px;
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-.vh-chip-stat {
+.vh-wait-yard.roca-wait {
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(249, 115, 22, 0.1) 0 8px,
+      rgba(24, 21, 18, 0.86) 8px 18px
+    );
+  border-color: rgba(249, 115, 22, 0.52);
+}
+
+.vh-wait-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 9px;
-  border-radius: 10px;
-  background: rgba(15, 23, 42, 0.9);
-  border: 1px solid rgba(148, 163, 184, 0.18);
-  font-size: 11px;
-  color: #cbd5e1;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #fde68a;
 }
 
-.vh-chip-stat b {
-  color: #f8fafc;
-  font-size: 12px;
+.vh-wait-yard.roca-wait .vh-wait-head {
+  color: #fdba74;
 }
 
-/* Rodovia Dupla Central */
+.vh-wait-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vh-wait-truck-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 8px;
+  border-radius: 11px;
+  background: rgba(7, 13, 24, 0.72);
+  border: 1px solid rgba(250, 204, 21, 0.25);
+  cursor: pointer;
+}
+
+.vh-wait-truck-item .vh-truck-img-raw {
+  width: 162px;
+  height: auto;
+  margin-top: 3px;
+}
+
+.vh-wait-empty {
+  font-size: 11.5px;
+  color: #94a3b8;
+  text-align: center;
+  padding: 20px 6px;
+}
+
+/* ==================== COLUNA CENTRAL: TRAJETO / RODOVIA RURAL ==================== */
 .vh-highway {
   position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 16px 14px;
-  min-width: 340px;
+  padding: 14px 12px;
+  gap: 14px;
+  background:
+    linear-gradient(180deg, rgba(16, 40, 28, 0.55) 0%, rgba(28, 26, 20, 0.72) 50%, rgba(16, 36, 26, 0.6) 100%);
 }
 
 .vh-lane {
   position: relative;
   flex: 1 1 50%;
-  min-height: 175px;
-  display: flex;
-  align-items: flex-end;
-  padding-bottom: 18px;
-  border-radius: 14px;
-  background: linear-gradient(180deg, rgba(15, 23, 42, 0.35) 0%, rgba(15, 23, 42, 0.78) 65%, rgba(30, 41, 59, 0.92) 100%);
-  border: 1px solid rgba(148, 163, 184, 0.14);
+  min-height: 262px;
+  border-radius: 16px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background:
+    linear-gradient(180deg, rgba(11, 24, 38, 0.55) 0%, rgba(20, 48, 32, 0.55) 48%, rgba(44, 34, 26, 0.75) 68%, #1d242e 100%);
   overflow: visible;
 }
 
-.vh-lane + .vh-lane {
-  margin-top: 12px;
+.vh-lane.volta {
+  min-height: 292px;
 }
 
 .vh-lane-label {
   position: absolute;
   top: 8px;
   left: 12px;
-  font-size: 11px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(6, 12, 22, 0.8);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  font-size: 10.5px;
   font-weight: 800;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
   color: #6ee7b7;
-  opacity: 0.9;
-  z-index: 2;
 }
 
 .vh-lane.volta .vh-lane-label {
+  border-color: rgba(56, 189, 248, 0.4);
   color: #7dd3fc;
 }
 
-/* Asfalto + faixas animadas GPU */
-.vh-asphalt {
+/* Estrada real com acostamento de terra + asfalto + faixas GPU */
+.vh-road-bed {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 44px;
-  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
-  border-top: 2px solid rgba(250, 204, 21, 0.35);
+  height: 58px;
+  border-radius: 0 0 15px 15px;
+  background:
+    linear-gradient(180deg, #5c3a21 0 6px, #2b3544 6px 10px, #1e2633 10px 52px, #4c301c 52px 58px);
   overflow: hidden;
-  border-radius: 0 0 13px 13px;
-}
-
-.vh-lane.volta .vh-asphalt {
-  border-top-color: rgba(56, 189, 248, 0.35);
 }
 
 .vh-dashes {
   position: absolute;
-  top: 50%;
-  left: -60px;
-  right: -60px;
+  top: 29px;
+  left: -64px;
+  right: -64px;
   height: 4px;
-  margin-top: -2px;
-  background: repeating-linear-gradient(90deg, rgba(250, 204, 21, 0.65) 0 28px, transparent 28px 56px);
-  animation: vhRoadRight 1.6s linear infinite;
+  background: repeating-linear-gradient(90deg, rgba(250, 204, 21, 0.78) 0 30px, transparent 30px 60px);
+  animation: vhRoadRight 1.2s linear infinite;
 }
 
 .vh-lane.volta .vh-dashes {
-  background: repeating-linear-gradient(90deg, rgba(56, 189, 248, 0.65) 0 28px, transparent 28px 56px);
-  animation: vhRoadLeft 1.6s linear infinite;
+  background: repeating-linear-gradient(90deg, rgba(125, 211, 252, 0.72) 0 30px, transparent 30px 60px);
+  animation: vhRoadLeft 1.2s linear infinite;
 }
 
 @keyframes vhRoadRight {
   from { transform: translateX(0); }
-  to { transform: translateX(56px); }
+  to { transform: translateX(60px); }
 }
 
 @keyframes vhRoadLeft {
   from { transform: translateX(0); }
-  to { transform: translateX(-56px); }
+  to { transform: translateX(-60px); }
 }
 
-/* Caminhão Scania 9 Eixos 3D no palco */
+/* ==================== CAMINHÃO SCANIA BRANCO 9 EIXOS (SEM FUNDO!) ==================== */
 .vh-truck-actor {
   position: absolute;
-  bottom: 14px;
-  width: 210px;
+  bottom: 12px;
+  width: 220px;
   z-index: 6;
-  transition: left 0.85s ease-out;
+  transition: left 0.85s cubic-bezier(0.22, 0.61, 0.36, 1);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -450,26 +647,31 @@
 }
 
 .vh-truck-actor:hover {
-  z-index: 12;
+  z-index: 14;
 }
 
-/* Balão HUD flutuante logo acima do caminhão */
+/* Balão HUD flutuante acima do caminhão */
 .vh-hud-bubble {
   width: 224px;
-  padding: 7px 9px;
-  border-radius: 12px;
+  padding: 6px 8px;
+  border-radius: 11px;
   background: rgba(7, 13, 24, 0.94);
-  border: 1px solid rgba(52, 211, 153, 0.55);
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.65);
+  border: 1px solid rgba(52, 211, 153, 0.58);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.65);
   margin-bottom: 4px;
-  font-size: 11px;
-  line-height: 1.35;
+  font-size: 10.5px;
+  line-height: 1.3;
+}
+
+.vh-hud-bubble.compact {
+  width: 100%;
+  max-width: 245px;
 }
 
 .vh-hud-bubble.fase-carregando { border-color: #10b981; }
 .vh-hud-bubble.fase-aguardando_carregamento { border-color: #f59e0b; }
 .vh-hud-bubble.fase-aguardando_descarregamento { border-color: #f97316; }
-.vh-hud-bubble.fase-descarregando { border-color: #eab308; }
+.vh-hud-bubble.fase-descarregando { border-color: #3b82f6; }
 .vh-hud-bubble.fase-volta_vazio { border-color: #38bdf8; }
 
 .vh-hud-top {
@@ -483,21 +685,21 @@
 
 .vh-hud-frota {
   color: #fde047;
-  font-size: 12px;
+  font-size: 11.5px;
 }
 
 .vh-hud-vel {
   font-size: 10px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: rgba(56, 189, 248, 0.18);
+  background: rgba(56, 189, 248, 0.2);
   color: #7dd3fc;
 }
 
 .vh-hud-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 3px;
   margin-top: 4px;
 }
 
@@ -505,11 +707,11 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: rgba(30, 41, 59, 0.92);
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: rgba(30, 41, 59, 0.94);
   color: #e2e8f0;
-  font-size: 10px;
+  font-size: 9.8px;
   font-weight: 700;
 }
 
@@ -519,60 +721,120 @@
 }
 
 .vh-tag.alerta {
-  background: rgba(245, 158, 11, 0.25);
+  background: rgba(245, 158, 11, 0.26);
   color: #fde68a;
 }
 
 .vh-tag.trator {
-  background: rgba(234, 179, 8, 0.22);
-  color: #fef08a;
+  background: rgba(59, 130, 246, 0.26);
+  color: #bfdbfe;
 }
 
-/* Sprite 3D do Scania 9 Eixos */
+/* Sprite transparente real com sombra de contato no asfalto + facho de farol + poeira */
 .vh-truck-sprite-wrap {
   position: relative;
-  width: 176px;
+  width: 204px;
   height: 82px;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
 }
 
-.vh-truck-actor.movendo .vh-truck-sprite-wrap {
-  animation: vhBounce 0.45s ease-in-out infinite alternate;
+.vh-truck-sprite-wrap::after {
+  /* Sombra de contato real sob os 9 eixos no asfalto */
+  content: '';
+  position: absolute;
+  bottom: 2px;
+  left: 10%;
+  right: 10%;
+  height: 10px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0) 74%);
+  z-index: 1;
 }
 
-@keyframes vhBounce {
-  from { transform: translateY(0); }
-  to { transform: translateY(-2px); }
-}
-
-.vh-truck-img {
-  width: 100%;
-  height: 100%;
+.vh-truck-img-raw {
+  position: relative;
+  z-index: 3;
+  width: 196px;
+  height: auto;
+  max-height: 82px;
   object-fit: contain;
-  border-radius: 10px;
-  filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.85));
+  filter: drop-shadow(0 5px 8px rgba(0, 0, 0, 0.72));
 }
 
-/* Na pista de ida, o Scania original olha para a esquerda -> espelha para olhar rumo à direita (Roça) */
-.vh-truck-actor.dir-ida .vh-truck-img {
-  transform: scaleX(-1);
-}
-
-/* Na pista de volta, olha naturalmente para a esquerda (Base Fundo 14) */
-.vh-truck-actor.dir-volta .vh-truck-img {
+/* O novo Scania Branco 9 Eixos olha naturalmente para a DIREITA */
+.vh-truck-actor.dir-ida .vh-truck-img-raw {
   transform: scaleX(1);
 }
 
+/* Na volta, espelha para olhar rumo à ESQUERDA (Base Fundo 14) */
+.vh-truck-actor.dir-volta .vh-truck-img-raw {
+  transform: scaleX(-1);
+}
+
+/* Balanço realista de suspensão + facho de farol LED quando em movimento */
+.vh-truck-actor.movendo .vh-truck-img-raw {
+  animation: vhTruckRide 0.38s ease-in-out infinite alternate;
+}
+
+@keyframes vhTruckRide {
+  from { translate: 0 0; }
+  to { translate: 0 -2px; }
+}
+
+.vh-headlight {
+  position: absolute;
+  bottom: 16px;
+  width: 58px;
+  height: 22px;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0.72;
+}
+
+.vh-truck-actor.dir-ida .vh-headlight {
+  right: -40px;
+  background: linear-gradient(90deg, rgba(254, 249, 195, 0.65) 0%, rgba(254, 249, 195, 0) 100%);
+  clip-path: polygon(0 38%, 100% 0, 100% 100%, 0 68%);
+}
+
+.vh-truck-actor.dir-volta .vh-headlight {
+  left: -40px;
+  background: linear-gradient(270deg, rgba(254, 249, 195, 0.65) 0%, rgba(254, 249, 195, 0) 100%);
+  clip-path: polygon(100% 38%, 0 0, 0 100%, 100% 68%);
+}
+
+/* Rastro sutil de velocidade/poeira traseira */
+.vh-dust {
+  position: absolute;
+  bottom: 8px;
+  width: 26px;
+  height: 12px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(203, 213, 225, 0.35) 0%, transparent 70%);
+  z-index: 2;
+  pointer-events: none;
+  animation: vhDustMove 0.6s linear infinite;
+}
+
+.vh-truck-actor.dir-ida .vh-dust { left: -8px; }
+.vh-truck-actor.dir-volta .vh-dust { right: -8px; }
+
+@keyframes vhDustMove {
+  0% { opacity: 0.55; transform: scale(0.7); }
+  100% { opacity: 0; transform: scale(1.7); }
+}
+
 .vh-tank-meter {
-  width: 120px;
+  width: 128px;
   height: 5px;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.85);
+  background: rgba(15, 23, 42, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.16);
   overflow: hidden;
   margin-top: 2px;
+  z-index: 4;
 }
 
 .vh-tank-fill {
@@ -581,26 +843,195 @@
   transition: width 0.5s ease;
 }
 
-/* Painéis inferiores: Frota Ativa & Histórico de Ciclos */
+/* ==================== COLUNA DIREITA: ROÇA / CANAVIAL & TRATOR AZUL T8 ==================== */
+.vh-zone-roca {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 12px;
+  gap: 10px;
+  border-radius: 0 20px 20px 0;
+  background:
+    radial-gradient(60% 50% at 60% 70%, rgba(34, 197, 94, 0.12) 0%, transparent 72%),
+    linear-gradient(180deg, rgba(12, 26, 22, 0.78) 0%, rgba(36, 27, 20, 0.88) 100%);
+  border-left: 2px dashed rgba(59, 130, 246, 0.3);
+}
+
+/* Cena Robusta Lado a Lado: Scania Branco + Mangueira Animada + Trator Azul T8 */
+.vh-unload-stage {
+  position: relative;
+  min-height: 270px;
+  border-radius: 16px;
+  background:
+    /* Fileiras de cana + solo de fazenda */
+    repeating-linear-gradient(
+      90deg,
+      rgba(21, 128, 61, 0.16) 0 3px,
+      transparent 3px 16px
+    ),
+    linear-gradient(180deg, rgba(12, 28, 26, 0.72) 0%, rgba(38, 30, 22, 0.92) 64%, #2d2118 100%);
+  border: 1px solid rgba(59, 130, 246, 0.32);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
+}
+
+.vh-unload-stage.descarga-ativa {
+  border-color: rgba(59, 130, 246, 0.82);
+  box-shadow: inset 0 0 30px rgba(59, 130, 246, 0.2);
+}
+
+.vh-unload-pair {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 12px;
+  background: rgba(6, 12, 22, 0.6);
+  border: 1px solid rgba(96, 165, 250, 0.35);
+}
+
+.vh-unload-visual {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: end;
+  gap: 6px;
+  min-height: 112px;
+  padding-top: 8px;
+}
+
+.vh-unload-visual::after {
+  /* Sombra de solo unificando os dois veículos lado a lado */
+  content: '';
+  position: absolute;
+  bottom: 2px;
+  left: 6%;
+  right: 6%;
+  height: 12px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.78) 0%, transparent 75%);
+  z-index: 1;
+}
+
+.vh-unload-truck-img {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  max-width: 162px;
+  height: auto;
+  justify-self: center;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.85));
+}
+
+.vh-unload-tractor-img {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  max-width: 158px;
+  height: auto;
+  justify-self: center;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.85));
+  animation: vhTractorIdle 0.55s ease-in-out infinite alternate;
+}
+
+@keyframes vhTractorIdle {
+  from { translate: 0 0; }
+  to { translate: 0 -1.5px; }
+}
+
+/* Mangueira / Duto Flexível Animado ligando o Scania Branco ao Trator Azul T8 */
+.vh-transfer-hose {
+  position: absolute;
+  left: 34%;
+  right: 32%;
+  bottom: 24px;
+  height: 44px;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.vh-hose-flow {
+  stroke-dasharray: 8 6;
+  animation: vhHoseTransfer 0.65s linear infinite;
+}
+
+@keyframes vhHoseTransfer {
+  from { stroke-dashoffset: 28; }
+  to { stroke-dashoffset: 0; }
+}
+
+/* Giroflex âmbar pulsando sobre o T8 */
+.vh-beacon-glow {
+  position: absolute;
+  top: 40px;
+  right: 32%;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fef08a 0%, #f59e0b 55%, transparent 75%);
+  z-index: 6;
+  pointer-events: none;
+  animation: vhBeacon 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes vhBeacon {
+  from { opacity: 0.35; transform: scale(0.8); }
+  to { opacity: 1; transform: scale(1.45); }
+}
+
+.vh-standby-tractor {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 6px;
+}
+
+.vh-standby-tractor img {
+  width: 235px;
+  max-width: 100%;
+  height: auto;
+  filter: drop-shadow(0 10px 16px rgba(0, 0, 0, 0.8));
+}
+
+.vh-standby-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #bfdbfe;
+  text-align: center;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.84);
+  border: 1px solid rgba(59, 130, 246, 0.4);
+}
+
+/* ==================== TABELAS INFERIORES ==================== */
 .vh-grid-bottom {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 14px;
+  gap: 12px;
 }
 
 .vh-card {
-  border-radius: 16px;
-  background: rgba(12, 20, 33, 0.92);
+  border-radius: 15px;
+  background: rgba(12, 20, 33, 0.94);
   border: 1px solid rgba(148, 163, 184, 0.18);
-  padding: 12px 14px;
+  padding: 11px 14px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 9px;
 }
 
 .vh-card h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 800;
   color: #f8fafc;
   display: flex;
@@ -620,7 +1051,7 @@
 
 .vh-table th {
   text-align: left;
-  padding: 7px 8px;
+  padding: 6px 8px;
   color: #94a3b8;
   font-size: 11px;
   font-weight: 700;
@@ -629,7 +1060,7 @@
 }
 
 .vh-table td {
-  padding: 7px 8px;
+  padding: 6px 8px;
   border-bottom: 1px solid rgba(148, 163, 184, 0.09);
   color: #e2e8f0;
   white-space: nowrap;
@@ -640,23 +1071,23 @@
 }
 
 .vh-empty {
-  padding: 20px 12px;
+  padding: 18px 12px;
   text-align: center;
   color: #94a3b8;
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
-@media (max-width: 1024px) {
-  .vh-arena {
+@media (max-width: 1180px) {
+  .vh-world {
     grid-template-columns: 1fr;
   }
-  .vh-station {
+  .vh-zone-base {
     border-right: 0;
-    border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+    border-bottom: 2px dashed rgba(250, 204, 21, 0.25);
   }
-  .vh-station.roca {
+  .vh-zone-roca {
     border-left: 0;
-    border-top: 1px solid rgba(148, 163, 184, 0.16);
+    border-top: 2px dashed rgba(59, 130, 246, 0.3);
   }
   .vh-grid-bottom {
     grid-template-columns: 1fr;

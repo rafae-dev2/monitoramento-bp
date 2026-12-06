@@ -64,27 +64,84 @@
     return norm(op).replace(/^\d+\s*[-–]\s*/, '').replace(/[._\-\/]+/g, ' ').replace(/\s+/g, ' ').trim();
   }
 
+  var NAO_CAMINHAO_VINHACA_RE = /\b(?:bombeir\w*|pipa|comboio|melosa|oficina|munck|prancha|cacamb\w*|guindaste|canavieir\w*|canavareir\w*|veiculos?\s+leves?|utilitari\w*|camionet\w*|caminhonet\w*|strada|hilux|oroch|saveiro|carro|viatura|ambulancia|onibus|quadriciclo|colhedor\w*|colheitadeir\w*|transbord\w*|linha\s+amarela|motoniveladora|pa\s+carregadeira|escavadeira|retroescavadeira|trator\w*|plantad\w*|pulveriz\w*|aplicador\w*)\b/;
+  var NAO_TRATOR_VINHACA_RE = /\b(?:bombeir\w*|caminh(?:ao|oes)|truck|scania|pipa|comboio|melosa|oficina|munck|prancha|cacamb\w*|guindaste|canavieir\w*|canavareir\w*|veiculos?\s+leves?|utilitari\w*|camionet\w*|caminhonet\w*|strada|hilux|oroch|saveiro|carro|viatura|ambulancia|onibus|quadriciclo|colhedor\w*|colheitadeir\w*|transbord\w*|linha\s+amarela|motoniveladora|pa\s+carregadeira|escavadeira|retroescavadeira|transporte\s+(?:de\s+)?vinhac\w*)\b/;
+  var FROTAS_TRATOR_VINHACA_CONHECIDAS = { '32268': true, '32270': true };
+
+  /* Aceita SOMENTE caminhões do grupo de Transporte de Vinhaça / Vinhaça.
+     Bloqueia bombeiros, pipas, comboios, oficinas, canavieiros, veículos leves e tratores. */
   function ehCaminhaoVinhaca(e) {
     if (!e || typeof e !== 'object') return false;
-    var grupo = norm([e.grupoEquipamento, e.descGrupoEquipamento].filter(Boolean).join(' '));
-    var tipo = norm([e.tipo, e.tipoCompleto, e.nome].filter(Boolean).join(' '));
-    var op = textoOperacao(e);
-    var cod = codigoOperacao(e);
-    var txt = (grupo + ' ' + tipo).trim();
-    if (/\b(?:trator\w*|colhedor\w*|transbord\w*|quadriciclo|plantad\w*|pulveriz\w*|motoniveladora|escavadeira|pa\s+carregadeira)\b/.test(txt)) {
+    var grupo = norm([e.grupoEquipamento, e.descGrupoEquipamento].filter(Boolean).join(' ')).replace(/[^a-z0-9]+/g, ' ').trim();
+    var frente = norm([e.frente, e.descFrente].filter(Boolean).join(' ')).replace(/[^a-z0-9]+/g, ' ').trim();
+    var nome = norm([e.nome, e.descEquipamento].filter(Boolean).join(' ')).replace(/[^a-z0-9]+/g, ' ').trim();
+    var tipo = norm([e.tipo, e.tipoCompleto].filter(Boolean).join(' ')).replace(/[^a-z0-9]+/g, ' ').trim();
+    var contexto = (grupo + ' ' + frente + ' ' + nome + ' ' + tipo).trim();
+
+    if (!contexto) return false;
+    // Nunca aceita bombeiro, pipa, comboio, canavieiro, leve ou trator/aplicador
+    if (NAO_CAMINHAO_VINHACA_RE.test(grupo) || NAO_CAMINHAO_VINHACA_RE.test(nome)) return false;
+    if (/\b(?:aplicac(?:ao|oes)\s+(?:de\s+)?vinhac\w*|vinhac\w*\s+localizada|aplicador\w*)\b/.test(grupo)) return false;
+    if (/\b(?:trator\w*|colhedor\w*|transbord\w*|quadriciclo|plantad\w*|pulveriz\w*|motoniveladora|escavadeira|pa\s+carregadeira)\b/.test(tipo) && !/\b(?:transporte\s+(?:de\s+)?vinhac\w*|caminh(?:ao|oes)\s+(?:de\s+)?vinhac\w*)\b/.test(grupo)) {
       return false;
     }
-    if (cod === '800' || cod === '274') return true;
-    if (/\b(?:vinhac\w*|caminh(?:ao|oes)\s*tanque|tanque\s+(?:de\s+)?vinhac\w*)\b/.test(txt)) return true;
-    if (/\bvinhac\w*\b/.test(op) && /\b(?:caminh(?:ao|oes)|truck|tanque|apoio|scania)\b/.test(txt)) return true;
+
+    // Se o grupo cadastral SGPA está presente, EXIGE que pertença ao grupo de Transporte de Vinhaça / Vinhaça
+    if (grupo) {
+      if (/\b(?:transporte\s+(?:de\s+)?vinhac\w*|caminh(?:ao|oes)\s+(?:de\s+)?vinhac\w*|vinhac\w*\s+transporte|frota\s+(?:de\s+)?vinhac\w*)\b/.test(grupo)) {
+        return true;
+      }
+      if (/\bvinhac\w*\b/.test(grupo) && !/\b(?:aplicac\w*|localizada|trator\w*|tpl|fertirrig\w*)\b/.test(grupo)) {
+        return true;
+      }
+      return false;
+    }
+
+    // Fallback apenas quando o quadro não trouxe grupo cadastral (ex.: frente ou nome explícito de transporte de vinhaça)
+    if (/\b(?:transporte\s+(?:de\s+)?vinhac\w*|caminh(?:ao|oes)\s+(?:de\s+)?vinhac\w*)\b/.test(frente + ' ' + nome)) {
+      return true;
+    }
     return false;
   }
 
+  /* Aceita SOMENTE tratores aplicadores de Vinhaça.
+     Bloqueia expressamente caminhões bombeiros cadastrados como TPL / TRATOR DE PNEU LEVE,
+     veículos leves, caminhões de transporte e tratores de outros grupos (plantio, preparo, soja, etc.). */
   function ehTratorVinhaca(e) {
     if (!e || typeof e !== 'object') return false;
-    var txt = norm([e.tipo, e.tipoCompleto, e.nome, e.grupoEquipamento, e.descGrupoEquipamento].filter(Boolean).join(' '));
-    if (!/\b(?:trator\w*|aplicador|pulveriz\w*|tpl)\b/.test(txt)) return false;
-    return true;
+    var grupo = norm([e.grupoEquipamento, e.descGrupoEquipamento].filter(Boolean).join(' ')).replace(/[^a-z0-9]+/g, ' ').trim();
+    var frente = norm([e.frente, e.descFrente].filter(Boolean).join(' ')).replace(/[^a-z0-9]+/g, ' ').trim();
+    var nome = norm([e.nome, e.descEquipamento].filter(Boolean).join(' ')).replace(/[^a-z0-9]+/g, ' ').trim();
+    var tipo = norm([e.tipo, e.tipoCompleto].filter(Boolean).join(' ')).replace(/[^a-z0-9]+/g, ' ').trim();
+    var op = textoOperacao(e);
+    var num = numeroLimpo(e).replace(/^0+(?=\d)/, '');
+
+    // Bloqueio absoluto: bombeiro (mesmo como TPL), caminhão, leve, pipa, comboio, canavieiro, transporte de vinhaça
+    if (NAO_TRATOR_VINHACA_RE.test(grupo) || NAO_TRATOR_VINHACA_RE.test(frente) || NAO_TRATOR_VINHACA_RE.test(nome)) {
+      return false;
+    }
+    if (/\b(?:caminh(?:ao|oes)|truck|tanque)\b/.test(tipo)) return false;
+
+    var pareceTrator = /\b(?:trator\w*|tpl|aplicador\w*|t8\b|new\s+holland|mag\s*100)\b/.test(tipo + ' ' + nome + ' ' + grupo);
+    if (!pareceTrator) return false;
+
+    // 1) Grupo ou frente explícita de Aplicação de Vinhaça / Vinhaça Localizada / Fertirrigação
+    if (/\b(?:vinhac\w*\s+localizada|aplicac(?:ao|oes)\s+(?:de\s+)?vinhac\w*|aplicador\w*\s+(?:de\s+)?vinhac\w*|trator\w*\s+(?:de\s+)?vinhac\w*|fertirrig\w*|vinhac\w*\s+aplic\w*)\b/.test(grupo + ' ' + frente)) {
+      return true;
+    }
+    if (/\bvinhac\w*\b/.test(grupo) && !/\b(?:transporte|caminh\w*)\b/.test(grupo)) {
+      return true;
+    }
+    // 2) Frotas oficiais conhecidas de Vinhaça Localizada (desde que não estejam bloqueadas acima)
+    if (num && FROTAS_TRATOR_VINHACA_CONHECIDAS[num]) return true;
+
+    // 3) Trator sem grupo exclusivo de vinhaça: só entra se estiver em operação explícita de aplicação de vinhaça
+    if ((!grupo || /\b(?:trator\w*|tpl|tratos|vinha)\b/.test(grupo)) &&
+        /\b(?:aplicac\w*\s+(?:de\s+)?vinhac\w*|vinhac\w*\s+localizada|fertirrig\w*|abast\w*\s+vinhac\w*\s+aplic)\b/.test(op)) {
+      return true;
+    }
+
+    return false;
   }
 
   function extrairCodigoFundo(e) {
@@ -560,107 +617,127 @@
     };
   }
 
-  /* Simulador realista de 4 caminhões Scania 9 eixos percorrendo todo o circuito Base Fundo 14 ↔ Roça. */
+  /* Simulador realista de 6 caminhões Scania Brancos 9 eixos (grupo Transporte de Vinhaça)
+     percorrendo todas as fases simultaneamente (Base Fundo 14 ↔ Roça / Trator Azul T8). */
   function criarSimulador() {
     var simTracker = criarTracker({ persistir: false });
     var simTs = Date.now();
-    // Roteiro de durações (em minutos) para cada etapa por caminhão simulado
+    var baseLat = -21.201;
+    var baseLon = -51.080;
+
+    function etapasPadrao(durAguardCar, durCar, durIda, durAguardDesc, durDesc, durVolta) {
+      return [
+        { fase: 'aguardando_carregamento', durMin: durAguardCar, op: '908 - Aguardando Carregamento', vel: 0, base: true },
+        { fase: 'carregando', durMin: durCar, op: '800 - ABAST VINHACA BASE', vel: 0, base: true },
+        { fase: 'ida_carregado', durMin: durIda, op: '274 - TRANSPORTE DE VINHACA LOCALIZADA', vel: 38, base: false },
+        { fase: 'aguardando_descarregamento', durMin: durAguardDesc, op: '992 - Aguard. Descarregamento', vel: 0, base: false },
+        { fase: 'descarregando', durMin: durDesc, op: '275 - Descarregando Vinhaça', vel: 0, base: false },
+        { fase: 'volta_vazio', durMin: durVolta, op: '276 - Deslocamento Vazio', vel: 45, base: false }
+      ];
+    }
+
     var caminhoes = [
       {
-        numero: '4412', nome: '4412 - Scania R540 Vinhaça 9 Eixos', operador: 'Carlos Henrique',
+        numero: '4410', nome: '4410 - Scania R540 Branco Vinhaça 9 Eixos', operador: 'Diego Almeida',
         fundo: '42', descFazenda: 'Fazenda Santa Luzia', trator: '32270',
-        etapas: [
-          { fase: 'aguardando_carregamento', durMin: 4, op: '908 - Aguardando Carregamento', vel: 0, base: true },
-          { fase: 'carregando', durMin: 19, op: '800 - ABAST VINHACA BASE', vel: 0, base: true },
-          { fase: 'ida_carregado', durMin: 24, op: '274 - TRANSPORTE DE VINHACA LOCALIZADA', vel: 38, base: false },
-          { fase: 'aguardando_descarregamento', durMin: 7, op: '992 - Aguard. Descarregamento', vel: 0, base: false },
-          { fase: 'descarregando', durMin: 16, op: '275 - Descarregando Vinhaça', vel: 0, base: false },
-          { fase: 'volta_vazio', durMin: 20, op: '276 - Deslocamento Vazio', vel: 44, base: false }
-        ],
-        etapaIdx: 1, minutosNaEtapa: 11.5
+        etapas: etapasPadrao(5, 19, 23, 6, 16, 19),
+        etapaIdx: 0, minutosNaEtapa: 2.5
       },
       {
-        numero: '4418', nome: '4418 - Scania R540 Vinhaça 9 Eixos', operador: 'Marcos Antônio',
+        numero: '4412', nome: '4412 - Scania R540 Branco Vinhaça 9 Eixos', operador: 'Carlos Henrique',
         fundo: '42', descFazenda: 'Fazenda Santa Luzia', trator: '32270',
-        etapas: [
-          { fase: 'aguardando_carregamento', durMin: 3, op: '908 - Aguardando Carregamento', vel: 0, base: true },
-          { fase: 'carregando', durMin: 18, op: '800 - ABAST VINHACA BASE', vel: 0, base: true },
-          { fase: 'ida_carregado', durMin: 22, op: '274 - TRANSPORTE DE VINHACA LOCALIZADA', vel: 39, base: false },
-          { fase: 'aguardando_descarregamento', durMin: 6, op: '992 - Aguard. Descarregamento', vel: 0, base: false },
-          { fase: 'descarregando', durMin: 17, op: '275 - Descarregando Vinhaça', vel: 0, base: false },
-          { fase: 'volta_vazio', durMin: 19, op: '276 - Deslocamento Vazio', vel: 45, base: false }
-        ],
-        etapaIdx: 2, minutosNaEtapa: 13
+        etapas: etapasPadrao(4, 19, 24, 7, 16, 20),
+        etapaIdx: 1, minutosNaEtapa: 12.2
       },
       {
-        numero: '4425', nome: '4425 - Scania R540 Vinhaça 9 Eixos', operador: 'José Roberto',
-        fundo: '38', descFazenda: 'Fazenda São João', trator: '32268',
-        etapas: [
-          { fase: 'aguardando_carregamento', durMin: 5, op: '908 - Aguardando Carregamento', vel: 0, base: true },
-          { fase: 'carregando', durMin: 21, op: '800 - ABAST VINHACA BASE', vel: 0, base: true },
-          { fase: 'ida_carregado', durMin: 25, op: '274 - TRANSPORTE DE VINHACA LOCALIZADA', vel: 36, base: false },
-          { fase: 'aguardando_descarregamento', durMin: 9, op: '992 - Aguard. Descarregamento', vel: 0, base: false },
-          { fase: 'descarregando', durMin: 18, op: '275 - Descarregando Vinhaça', vel: 0, base: false },
-          { fase: 'volta_vazio', durMin: 21, op: '276 - Deslocamento Vazio', vel: 43, base: false }
-        ],
-        etapaIdx: 4, minutosNaEtapa: 9
+        numero: '4418', nome: '4418 - Scania R540 Branco Vinhaça 9 Eixos', operador: 'Marcos Antônio',
+        fundo: '42', descFazenda: 'Fazenda Santa Luzia', trator: '32270',
+        etapas: etapasPadrao(3, 18, 22, 6, 17, 19),
+        etapaIdx: 2, minutosNaEtapa: 11.5
       },
       {
-        numero: '4431', nome: '4431 - Scania R540 Vinhaça 9 Eixos', operador: 'Renato Silva',
+        numero: '4422', nome: '4422 - Scania R540 Branco Vinhaça 9 Eixos', operador: 'Lucas Ferreira',
+        fundo: '42', descFazenda: 'Fazenda Santa Luzia', trator: '32270',
+        etapas: etapasPadrao(4, 20, 24, 8, 17, 20),
+        etapaIdx: 3, minutosNaEtapa: 4.5
+      },
+      {
+        numero: '4425', nome: '4425 - Scania R540 Branco Vinhaça 9 Eixos', operador: 'José Roberto',
         fundo: '38', descFazenda: 'Fazenda São João', trator: '32268',
-        etapas: [
-          { fase: 'aguardando_carregamento', durMin: 4, op: '908 - Aguardando Carregamento', vel: 0, base: true },
-          { fase: 'carregando', durMin: 19, op: '800 - ABAST VINHACA BASE', vel: 0, base: true },
-          { fase: 'ida_carregado', durMin: 23, op: '274 - TRANSPORTE DE VINHACA LOCALIZADA', vel: 38, base: false },
-          { fase: 'aguardando_descarregamento', durMin: 5, op: '992 - Aguard. Descarregamento', vel: 0, base: false },
-          { fase: 'descarregando', durMin: 15, op: '275 - Descarregando Vinhaça', vel: 0, base: false },
-          { fase: 'volta_vazio', durMin: 18, op: '276 - Deslocamento Vazio', vel: 46, base: false }
-        ],
-        etapaIdx: 5, minutosNaEtapa: 11
+        etapas: etapasPadrao(5, 21, 25, 7, 18, 21),
+        etapaIdx: 4, minutosNaEtapa: 10.0
+      },
+      {
+        numero: '4431', nome: '4431 - Scania R540 Branco Vinhaça 9 Eixos', operador: 'Renato Silva',
+        fundo: '38', descFazenda: 'Fazenda São João', trator: '32268',
+        etapas: etapasPadrao(4, 19, 23, 5, 15, 18),
+        etapaIdx: 5, minutosNaEtapa: 9.5
       }
     ];
 
     var tratoresSim = [
-      { id: 'TR-32270', numero: '32270', nome: '32270 - Trator Vinhaça Localizada', tipo: 'TRATOR DE PNEU LEVE', grupoEquipamento: 'VINHAÇA LOCALIZADA', cdFazenda: '42', descFazenda: 'Fazenda Santa Luzia', operacao: 'Aplicação Vinhaça Localizada', lat: -21.245, lon: -51.112 },
-      { id: 'TR-32268', numero: '32268', nome: '32268 - Trator Vinhaça Localizada', tipo: 'TRATOR DE PNEU LEVE', grupoEquipamento: 'VINHAÇA LOCALIZADA', cdFazenda: '38', descFazenda: 'Fazenda São João', operacao: 'Aplicação Vinhaça Localizada', lat: -21.289, lon: -51.165 }
+      { id: 'TR-32270', numero: '32270', nome: '32270 - Trator New Holland T8 Vinhaça', tipo: 'TRATOR DE PNEU', grupoEquipamento: 'APLICAÇÃO DE VINHAÇA', cdFazenda: '42', descFazenda: 'Fazenda Santa Luzia', operacao: 'Aplicação Vinhaça Localizada', lat: -21.245, lon: -51.112 },
+      { id: 'TR-32268', numero: '32268', nome: '32268 - Trator New Holland T8 Vinhaça', tipo: 'TRATOR DE PNEU', grupoEquipamento: 'APLICAÇÃO DE VINHAÇA', cdFazenda: '38', descFazenda: 'Fazenda São João', operacao: 'Aplicação Vinhaça Localizada', lat: -21.289, lon: -51.165 }
     ];
 
-    // Inicializa com tempos realistas das etapas anteriores já concluídas
-    function hidratarInicio() {
-      var inicioBase = simTs - 95 * 60 * 1000;
-      caminhoes.forEach(function (c) {
-        var tCursor = inicioBase;
-        for (var k = 0; k <= c.etapaIdx; k += 1) {
-          var et = c.etapas[k];
-          var dur = k === c.etapaIdx ? c.minutosNaEtapa : et.durMin;
-          var eqObj = montarSnapshot(c, et);
-          simTracker.processarFrota([eqObj].concat(tratoresSim), tCursor);
-          tCursor += Math.round(dur * 60 * 1000);
-          simTracker.processarFrota([eqObj].concat(tratoresSim), tCursor);
-        }
-      });
-      simTs = Date.now();
-      // Sincroniza ultimoTs para o relógio atual
-      var snapAtual = caminhoes.map(function (c) { return montarSnapshot(c, c.etapas[c.etapaIdx]); }).concat(tratoresSim);
-      simTracker.processarFrota(snapAtual, simTs);
-    }
-
-    function montarSnapshot(c, et) {
+    function montarSnapshot(c, et, fracOverride) {
       var tratorObj = tratoresSim.find(function (t) { return t.numero === c.trator; });
+      var destLat = tratorObj ? tratorObj.lat : -21.25;
+      var destLon = tratorObj ? tratorObj.lon : -51.12;
+      var frac = typeof fracOverride === 'number'
+        ? fracOverride
+        : Math.max(0, Math.min(1, c.minutosNaEtapa / Math.max(1, et.durMin)));
+
+      var lat = baseLat;
+      var lon = baseLon;
+      if (et.fase === 'ida_carregado') {
+        lat = baseLat + (destLat - baseLat) * frac;
+        lon = baseLon + (destLon - baseLon) * frac;
+      } else if (et.fase === 'volta_vazio') {
+        lat = destLat + (baseLat - destLat) * frac;
+        lon = destLon + (baseLon - destLon) * frac;
+      } else if (!et.base) {
+        lat = destLat;
+        lon = destLon;
+      }
+
       return {
         id: 'SIM-' + c.numero,
         numero: c.numero,
         nome: c.nome,
         tipo: 'CAMINHAO TANQUE',
-        grupoEquipamento: 'CAMINHÕES VINHAÇA',
+        grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
         operador: c.operador,
         operacao: et.op,
         velocidade: et.vel,
         cdFazenda: et.base ? '14' : c.fundo,
         descFazenda: et.base ? 'Base Fundo 14' : c.descFazenda,
-        lat: et.base ? -21.201 : (tratorObj ? tratorObj.lat : -21.25),
-        lon: et.base ? -51.080 : (tratorObj ? tratorObj.lon : -51.12)
+        lat: lat,
+        lon: lon
       };
+    }
+
+    // Inicializa com tempos exatos das etapas anteriores já concluídas (sem acumular folga fantasma)
+    function hidratarInicio() {
+      caminhoes.forEach(function (c) {
+        var totalMinCaminhao = c.minutosNaEtapa;
+        for (var j = 0; j < c.etapaIdx; j += 1) {
+          totalMinCaminhao += c.etapas[j].durMin;
+        }
+        var tCursor = simTs - Math.round(totalMinCaminhao * 60 * 1000);
+        for (var k = 0; k <= c.etapaIdx; k += 1) {
+          var et = c.etapas[k];
+          var dur = k === c.etapaIdx ? c.minutosNaEtapa : et.durMin;
+          var eqIni = montarSnapshot(c, et, 0.05);
+          simTracker.processarFrota([eqIni].concat(tratoresSim), tCursor);
+          tCursor += Math.round(dur * 60 * 1000);
+          var fracFim = k === c.etapaIdx ? Math.min(0.95, dur / Math.max(1, et.durMin)) : 0.98;
+          var eqFim = montarSnapshot(c, et, fracFim);
+          simTracker.processarFrota([eqFim].concat(tratoresSim), tCursor);
+        }
+      });
+      var snapAtual = caminhoes.map(function (c) { return montarSnapshot(c, c.etapas[c.etapaIdx]); }).concat(tratoresSim);
+      simTracker.processarFrota(snapAtual, simTs);
     }
 
     hidratarInicio();
