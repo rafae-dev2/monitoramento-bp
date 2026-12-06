@@ -6,8 +6,8 @@
   var TrackerMod = window.MonitoramentoVinhacaTracker;
   if (!TrackerMod) return;
 
-  var LIVE_CHANNEL = 'bp-vinhaca-live-v1';
-  var LIVE_STORAGE_KEY = 'bp_vinhaca_live_feed_v1';
+  var LIVE_CHANNEL = 'bp-vinhaca-live-v2';
+  var LIVE_STORAGE_KEY = 'bp_vinhaca_live_feed_v2';
 
   var trackerReal = TrackerMod.criarTracker({ persistir: true });
   var simulador = null;
@@ -54,7 +54,17 @@
       operacao: e.operacao || e.descOperacao || '',
       cdOperacao: e.cdOperacao != null ? String(e.cdOperacao) : '',
       operador: e.operador || '',
-      velocidade: Number(e.velocidade || e.vlVelocidade || 0) || 0,
+      velocidade: e.velocidade != null && Number.isFinite(Number(e.velocidade))
+        ? Number(e.velocidade)
+        : (e.vlVelocidade != null && Number.isFinite(Number(e.vlVelocidade)) ? Number(e.vlVelocidade) : 0),
+      motor: e.motor === true ? true : (e.motor === false ? false : null),
+      rpm: e.rpm != null && Number.isFinite(Number(e.rpm)) ? Number(e.rpm) : (Number(e.vlParametro4) || 0),
+      atraso: e.atraso != null && Number.isFinite(Number(e.atraso)) ? Number(e.atraso) : null,
+      ativo: e.ativo != null ? String(e.ativo) : 'T',
+      cdEstado: e.cdEstado != null ? String(e.cdEstado) : '',
+      estadoTxt: e.estadoTxt || e.descEstado || '',
+      grupoOperacao: e.grupoOperacao || e.descGrupoOperacao || '',
+      tsEquipamento: Number(e.tsEquipamento) || 0,
       cdFazenda: e.cdFazenda != null ? String(e.cdFazenda) : '',
       descFazenda: e.descFazenda || '',
       local: e.local || '',
@@ -246,13 +256,19 @@
       '        <div id="vh-trucks-volta"></div>',
       '      </div>',
       '    </div>',
-      '    <aside class="vh-zone-roca">',
+      '    <aside class="vh-zone-roca" id="vh-zone-roca">',
+      '      <div class="vh-rain-layer" aria-hidden="true"></div>',
       '      <div class="vh-zone-header">',
       '        <span class="vh-zone-title">🌾 Roça · Tratores Azuis T8 (32268 · 32270 · 32271)</span>',
-      '        <span class="vh-zone-badge roca">CAMPO</span>',
+      '        <span class="vh-zone-badge roca" id="vh-roca-status-badge">CAMPO</span>',
       '      </div>',
       '      <div class="vh-unload-stage" id="vh-unload-stage">',
       '        <div id="vh-unload-content"></div>',
+      '        <div class="vh-t8-strip" id="vh-t8-status-grid"></div>',
+      '      </div>',
+      '      <div class="vh-wait-yard chuva-roca-wait hide" id="vh-parado-roca-yard">',
+      '        <div class="vh-wait-head"><span>🌧️ Parados por Chuva / Offline na Roça</span><span id="vh-parado-roca-count">0</span></div>',
+      '        <div class="vh-wait-list" id="vh-parado-roca-list"></div>',
       '      </div>',
       '      <div class="vh-wait-yard roca-wait" id="vh-wait-desc-yard">',
       '        <div class="vh-wait-head"><span>⏱ Aguarde de Descarregamento</span><span id="vh-wait-desc-count">0</span></div>',
@@ -330,11 +346,14 @@
       if (!simulador) simulador = TrackerMod.criarSimulador();
       return simulador.obterEstado();
     }
+    var agora = Date.now();
     return {
-      ativos: trackerReal.obterAtivos(Date.now()),
+      ativos: trackerReal.obterAtivos(agora),
       historico: trackerReal.obterHistorico(),
       historicoPosto: trackerReal.obterHistoricoPosto(),
-      tratores: ultimaFrotaReal.filter(TrackerMod.ehTratorVinhaca)
+      tratores: ultimaFrotaReal.filter(TrackerMod.ehTratorVinhaca).map(function (t) {
+        return TrackerMod.resumirTrator(t, agora);
+      })
     };
   }
 
@@ -476,7 +495,14 @@
     var tratEl = overlayEl.querySelector('#vh-tratores-detectados');
     if (tratEl) {
       if (tratoresLista.length) {
-        tratEl.innerHTML = '🚜 Tratores T8 online: <b>' + esc(tratoresLista.map(function (t) { return t.numero || t.id; }).join(', ')) + '</b>';
+        var t8Resumo = tratoresLista.map(function (t) {
+          var numT = t.numero || t.id;
+          var flags = [];
+          if (t.emChuva) flags.push('🌧️');
+          if (t.offline) flags.push('🔌Off');
+          return numT + (flags.length ? ' (' + flags.join(' ') + ')' : '');
+        }).join(' · ');
+        tratEl.innerHTML = '🚜 Tratores T8: <b>' + esc(t8Resumo) + '</b>';
       } else {
         tratEl.innerHTML = '🚜 Tratores T8 oficiais: <b>32268 · 32270 · 32271</b>';
       }
@@ -487,10 +513,13 @@
     var filaBase = ativos.filter(function (c) { return c.fase === F.AGUARDANDO_CARREGAMENTO; });
     var carregandoLista = ativos.filter(function (c) { return c.fase === F.CARREGANDO; });
     var pistaIda = ativos.filter(function (c) { return c.fase === F.IDA_CARREGADO; });
+    var paradoRocaLista = ativos.filter(function (c) { return c.fase === F.PARADO_ROCA; });
     var filaDescarga = ativos.filter(function (c) { return c.fase === F.AGUARDANDO_DESCARREGAMENTO; });
     var descarregandoLista = ativos.filter(function (c) { return c.fase === F.DESCARREGANDO; });
     var pistaVolta = ativos.filter(function (c) { return c.fase === F.VOLTA_VAZIO; });
     var chovendoNaUsina = naUsinaLista.some(function (c) { return c.emChuva; });
+    var chovendoNaRoca = paradoRocaLista.some(function (c) { return c.emChuva; }) ||
+      tratoresLista.some(function (t) { return !t.naUsina && t.emChuva; });
 
     var mediaCicloMs = historico.length
       ? historico.reduce(function (a, b) { return a + (b.totalMs || 0); }, 0) / historico.length
@@ -503,7 +532,7 @@
       '<div class="vh-kpi"><div class="vh-kpi-label">Posto 901/906</div><div class="vh-kpi-val ouro">' + noPostoLista.length + '</div></div>',
       '<div class="vh-kpi"><div class="vh-kpi-label">Base 14 (Ag/Carreg)</div><div class="vh-kpi-val verde">' + filaBase.length + ' / ' + carregandoLista.length + '</div></div>',
       '<div class="vh-kpi"><div class="vh-kpi-label">Rodovia (Ida/Volta)</div><div class="vh-kpi-val azul">' + pistaIda.length + ' / ' + pistaVolta.length + '</div></div>',
-      '<div class="vh-kpi"><div class="vh-kpi-label">Roça (Fila/Desc)</div><div class="vh-kpi-val ouro">' + filaDescarga.length + ' / ' + descarregandoLista.length + '</div></div>',
+      '<div class="vh-kpi"><div class="vh-kpi-label">Roça (Chuva/Fila/Desc)</div><div class="vh-kpi-val ouro">' + paradoRocaLista.length + ' / ' + filaDescarga.length + ' / ' + descarregandoLista.length + '</div></div>',
       '<div class="vh-kpi"><div class="vh-kpi-label">Ciclos Fechados</div><div class="vh-kpi-val verde">' + historico.length + '</div></div>',
       '<div class="vh-kpi"><div class="vh-kpi-label">Média Ciclo</div><div class="vh-kpi-val">' + (mediaCicloMs ? esc(TrackerMod.formatarMin(mediaCicloMs)) : '—') + '</div></div>'
     ].join('');
@@ -543,7 +572,7 @@
     });
     overlayEl.querySelector('#vh-loading-popups').innerHTML = popupsHtml.join('');
 
-    // 3) FAIXA SUPERIOR ESQUERDA: Usina de Açúcar & Álcool (Fundo 25) + Chuva + Apontamentos
+    // 3) FAIXA SUPERIOR ESQUERDA: Usina de Açúcar & Álcool (Fundo 25) + Chuva + Apontamentos + Offline Chave Geral
     var usinaPanel = overlayEl.querySelector('#vh-usina-panel');
     var usinaBadge = overlayEl.querySelector('#vh-usina-status-badge');
     usinaPanel.classList.toggle('chovendo', chovendoNaUsina);
@@ -553,18 +582,24 @@
     overlayEl.querySelector('#vh-usina-count').textContent = String(naUsinaLista.length);
     overlayEl.querySelector('#vh-usina-trucks').innerHTML = naUsinaLista.length
       ? naUsinaLista.map(function (c) {
-        var ap = c.apontamentoUsina || { icone: '🏭', rotulo: c.operacao || 'Na Usina' };
-        var tempoU = TrackerMod.formatarCronometro((c.temposVivos && c.temposVivos.na_usina) || 0);
+        var ap = c.apontamentoParada || c.apontamentoUsina || { icone: '🏭', rotulo: c.operacao || 'Na Usina' };
+        var tempoU = c.offline && c.atrasoSeg >= 60
+          ? '🔌 Off há ' + TrackerMod.formatarMin(c.atrasoSeg * 1000)
+          : '⏱ ' + TrackerMod.formatarCronometro((c.temposVivos && c.temposVivos.na_usina) || 0);
+        var offlineTxt = c.offline
+          ? '🔌 Offline · Chave Geral' + (c.atrasoSeg >= 60 ? ' (' + TrackerMod.formatarMin(c.atrasoSeg * 1000) + ')' : '')
+          : '';
         return [
           '<div class="vh-usina-truck-card' + (c.emChuva ? ' chuva' : '') + '" data-eq="' + esc(c.idEquipamento || c.numero) + '" title="Clique para focar no mapa">',
           '  <div class="vh-hud-top" style="width:100%">',
           '    <span class="vh-hud-frota">Frota ' + esc(c.numero) + '</span>',
-          '    <span class="vh-hud-vel">⏱ ' + esc(tempoU) + '</span>',
+          '    <span class="vh-hud-vel">' + esc(tempoU) + '</span>',
           '  </div>',
           '  <div class="vh-apont-badge">' + esc(ap.icone + ' ' + ap.rotulo) + '</div>',
           '  <img class="vh-truck-img-raw" src="assets/vinhaca/scania-9eixos.webp" alt="Scania Branco na Usina ' + esc(c.numero) + '">',
           '  <div class="vh-hud-tags" style="justify-content:center">',
           '    <span class="vh-tag">📍 ' + esc(c.localAtual || 'Fundo 25 — Usina') + '</span>',
+          (offlineTxt ? '    <span class="vh-tag offline">' + esc(offlineTxt) + '</span>' : ''),
           (c.passouPosto ? '    <span class="vh-tag posto">⛽ Posto ' + esc(c.passouPosto.codigo) + '</span>' : ''),
           '  </div>',
           '</div>'
@@ -598,7 +633,6 @@
       postoTruckContainer.innerHTML = '';
     }
 
-    // Lista de caminhões que passaram no posto (ativos no posto + histórico do turno)
     var passagens = noPostoLista.map(function (c) {
       return {
         numero: c.numero,
@@ -652,12 +686,14 @@
       ? filaBase.map(function (c) {
         return '<div class="vh-wait-truck-item" data-eq="' + esc(c.idEquipamento || c.numero) + '">' +
           renderizarHudBubble(c, true) +
+          (c.emChuva ? '<span class="vh-tag trator" style="margin-bottom:3px">🌧️ Chuva (902)</span>' : '') +
+          (c.offline ? '<span class="vh-tag offline" style="margin-bottom:3px">🔌 Offline · Chave Geral' + (c.atrasoSeg >= 60 ? ' (' + esc(TrackerMod.formatarMin(c.atrasoSeg * 1000)) + ')' : '') + '</span>' : '') +
           '<img class="vh-truck-img-raw" src="assets/vinhaca/scania-9eixos.webp" alt="Scania Branco Aguardando Carregamento ' + esc(c.numero) + '">' +
           '</div>';
       }).join('')
       : '<div class="vh-wait-empty">Nenhum caminhão na fila de carregamento.</div>';
 
-    // 6) ZONA CENTRAL: Rodovia Real (Ida Carregado e Volta Vazio)
+    // 6) ZONA CENTRAL: Rodovia Real (SOMENTE caminhões ONLINE em deslocamento real!)
     overlayEl.querySelector('#vh-trucks-ida').innerHTML = pistaIda.map(function (c, i) {
       return renderizarTruckRodoviaHtml(c, calcularPosicaoRodovia(c, i, pistaIda.length, 'ida'), 'ida');
     }).join('');
@@ -666,7 +702,15 @@
       return renderizarTruckRodoviaHtml(c, calcularPosicaoRodovia(c, i, pistaVolta.length, 'volta'), 'volta');
     }).join('');
 
-    // 7) ZONA DIREITA: Roça — Descarga Lado a Lado (Scania Branco + Mangueira + Trator Azul T8) + Aguarde Descarregamento
+    // 7) ZONA DIREITA: Roça — Chuva animada + Descarga Lado a Lado + Status dos 3 T8 + Parados por Chuva/Offline na Roça + Fila Descarga
+    var rocaZone = overlayEl.querySelector('#vh-zone-roca');
+    var rocaBadge = overlayEl.querySelector('#vh-roca-status-badge');
+    if (rocaZone) rocaZone.classList.toggle('chovendo-roca', chovendoNaRoca);
+    if (rocaBadge) {
+      rocaBadge.className = 'vh-zone-badge ' + (chovendoNaRoca ? 'chuva' : 'roca');
+      rocaBadge.textContent = chovendoNaRoca ? '🌧️ CHUVA NA ROÇA' : 'CAMPO';
+    }
+
     var unloadStage = overlayEl.querySelector('#vh-unload-stage');
     var unloadContent = overlayEl.querySelector('#vh-unload-content');
     unloadStage.classList.toggle('descarga-ativa', descarregandoLista.length > 0);
@@ -694,15 +738,72 @@
         ].join('');
       }).join('');
     } else {
-      var nomesT = tratoresLista.length
-        ? 'Tratores T8 em campo: ' + tratoresLista.map(function (t) { return t.numero || t.id; }).join(', ')
+      var lblT8 = chovendoNaRoca
+        ? '🌧️ Tratores T8 parados por chuva na roça'
         : 'Tratores T8 Aplicadores (32268 · 32270 · 32271)';
       unloadContent.innerHTML = [
         '<div class="vh-standby-tractor">',
         '  <img src="assets/vinhaca/trator-vinhaca.webp" alt="Trator Azul New Holland T8 com Aplicador de Vinhaça">',
-        '  <span class="vh-standby-label">🚜 ' + esc(nomesT) + '</span>',
+        '  <span class="vh-standby-label">🚜 ' + esc(lblT8) + '</span>',
         '</div>'
       ].join('');
+    }
+
+    // Strip de status em tempo real dos 3 tratores oficiais T8 (32268, 32270, 32271)
+    var t8Grid = overlayEl.querySelector('#vh-t8-status-grid');
+    if (t8Grid) {
+      t8Grid.innerHTML = tratoresLista.length
+        ? tratoresLista.map(function (t) {
+          var cls = 'vh-t8-pill' + (t.emChuva ? ' chuva' : '') + (t.offline ? ' offline' : '');
+          var stTxt = t.emChuva
+            ? '🌧️ Chuva (902)'
+            : (t.apontamento && t.apontamento.rotulo ? (t.apontamento.icone + ' ' + t.apontamento.rotulo) : (t.operacao || 'Online'));
+          if (t.offline) {
+            var durOffT = t.atrasoSeg >= 60 ? ' (' + TrackerMod.formatarMin(t.atrasoSeg * 1000) + ')' : '';
+            if (t.apontamento && t.apontamento.tipo === 'offline_chave_geral') {
+              stTxt += durOffT;
+            } else {
+              stTxt += ' · 🔌 Off' + durOffT;
+            }
+          }
+          return '<div class="' + cls + '" data-eq="' + esc(t.id || t.numero) + '">' +
+            '<b>🚜 T8 ' + esc(t.numero) + '</b>' +
+            '<span>' + esc(t.local || 'Campo') + '</span>' +
+            '<span>' + esc(stTxt) + '</span>' +
+            '</div>';
+        }).join('')
+        : '';
+    }
+
+    // Painel de caminhões Parados por Chuva / Offline na Roça (ex.: 4616 e 4618)
+    var paradoRocaYard = overlayEl.querySelector('#vh-parado-roca-yard');
+    if (paradoRocaYard) {
+      paradoRocaYard.classList.toggle('hide', paradoRocaLista.length === 0);
+      overlayEl.querySelector('#vh-parado-roca-count').textContent = String(paradoRocaLista.length);
+      overlayEl.querySelector('#vh-parado-roca-list').innerHTML = paradoRocaLista.map(function (c) {
+        var apR = c.apontamentoParada || { icone: '🌧️', rotulo: c.operacao || 'Parado na Roça' };
+        var tempoR = c.offline && c.atrasoSeg >= 60
+          ? '🔌 Off há ' + TrackerMod.formatarMin(c.atrasoSeg * 1000)
+          : '⏱ ' + TrackerMod.formatarCronometro((c.temposVivos && c.temposVivos.parado_roca) || 0);
+        var offR = c.offline
+          ? '🔌 Offline · Chave Geral' + (c.atrasoSeg >= 60 ? ' (' + TrackerMod.formatarMin(c.atrasoSeg * 1000) + ')' : '')
+          : '';
+        return [
+          '<div class="vh-usina-truck-card' + (c.emChuva ? ' chuva' : '') + '" data-eq="' + esc(c.idEquipamento || c.numero) + '" title="Clique para focar no mapa">',
+          '  <div class="vh-hud-top" style="width:100%">',
+          '    <span class="vh-hud-frota">Frota ' + esc(c.numero) + '</span>',
+          '    <span class="vh-hud-vel">' + esc(tempoR) + '</span>',
+          '  </div>',
+          '  <div class="vh-apont-badge">' + esc(apR.icone + ' ' + apR.rotulo) + '</div>',
+          '  <img class="vh-truck-img-raw" src="assets/vinhaca/scania-9eixos.webp" alt="Scania Branco Parado na Roça ' + esc(c.numero) + '">',
+          '  <div class="vh-hud-tags" style="justify-content:center">',
+          '    <span class="vh-tag trator">🌾 ' + esc(c.fundoDestino || c.localAtual || 'Na Roça') + '</span>',
+          (offR ? '    <span class="vh-tag offline">' + esc(offR) + '</span>' : ''),
+          (c.tratorFrota ? '    <span class="vh-tag trator">🚜 T8 ' + esc(c.tratorFrota) + '</span>' : ''),
+          '  </div>',
+          '</div>'
+        ].join('');
+      }).join('');
     }
 
     overlayEl.querySelector('#vh-wait-desc-count').textContent = String(filaDescarga.length);
@@ -721,7 +822,7 @@
       });
     });
 
-    // 8) Tabela de Frota Ativa (com coluna de Apontamento / Posto e somente Tratores T8 oficiais)
+    // 8) Tabela de Frota Ativa (reflete com precisão Chuva na Usina, Chuva na Roça, Offline Chave Geral e Posto 901/906)
     overlayEl.querySelector('#vh-ativos-count').textContent = String(ativos.length);
     if (!ativos.length) {
       overlayEl.querySelector('#vh-tabela-ativos').innerHTML =
@@ -729,17 +830,28 @@
     } else {
       overlayEl.querySelector('#vh-tabela-ativos').innerHTML = [
         '<table class="vh-table"><thead><tr>',
-        '<th>Frota</th><th>Fase</th><th>Apontamento / Posto</th><th>Ag. Carreg.</th><th>Carregamento</th><th>Ida</th><th>Ag. Desc.</th><th>Descarga</th><th>Fundo / T8</th><th>Volta</th>',
+        '<th>Frota</th><th>Fase</th><th>Apontamento / Status</th><th>Ag. Carreg.</th><th>Carregamento</th><th>Ida</th><th>Ag. Desc.</th><th>Descarga</th><th>Local / T8</th><th>Volta</th>',
         '</tr></thead><tbody>',
         ativos.map(function (c) {
           var tv = c.temposVivos || {};
-          var dest = (c.fundoDestino || (c.fase === F.NA_USINA ? (c.localAtual || 'Fundo 25 — Usina') : '—')) +
-            (c.tratorFrota ? ' · T8 ' + c.tratorFrota : '');
-          var apontTxt = c.fase === F.NA_USINA && c.apontamentoUsina
-            ? c.apontamentoUsina.icone + ' ' + c.apontamentoUsina.rotulo
-            : (c.fase === F.POSTO_COMBUSTIVEL && c.postoAtual
-              ? c.postoAtual.rotulo + ' (' + TrackerMod.formatarMin(tv.posto_combustivel) + ')'
-              : (c.passouPosto ? '⛽ Posto ' + c.passouPosto.codigo + ' (' + TrackerMod.formatarMin(c.passouPosto.duracaoMs || tv.posto_combustivel) + ')' : (c.operacao || '—')));
+          var localTxt = c.fase === F.NA_USINA
+            ? (c.localAtual || 'Fundo 25 — Usina')
+            : (c.fundoDestino || c.localAtual || '—');
+          var dest = localTxt + (c.fase !== F.NA_USINA && c.tratorFrota ? ' · T8 ' + c.tratorFrota : '');
+          var ap = c.apontamentoParada || c.apontamentoUsina;
+          var offSuf = c.offline
+            ? ' · 🔌 Offline' + (c.atrasoSeg >= 60 ? ' (' + TrackerMod.formatarMin(c.atrasoSeg * 1000) + ')' : '')
+            : '';
+          var apontTxt = '';
+          if (c.fase === F.POSTO_COMBUSTIVEL && c.postoAtual) {
+            apontTxt = c.postoAtual.rotulo + ' (' + TrackerMod.formatarMin(tv.posto_combustivel) + ')';
+          } else if ((c.fase === F.NA_USINA || c.fase === F.PARADO_ROCA) && ap) {
+            apontTxt = ap.icone + ' ' + ap.rotulo + (ap.tipo === 'offline_chave_geral' && c.atrasoSeg >= 60 ? ' (' + TrackerMod.formatarMin(c.atrasoSeg * 1000) + ')' : (ap.tipo !== 'offline_chave_geral' ? offSuf : ''));
+          } else if (c.passouPosto) {
+            apontTxt = '⛽ Posto ' + c.passouPosto.codigo + ' (' + TrackerMod.formatarMin(c.passouPosto.duracaoMs || tv.posto_combustivel) + ')';
+          } else {
+            apontTxt = (c.operacao || '—') + offSuf;
+          }
           return '<tr>' +
             '<td><b>' + esc(c.numero) + '</b> #' + esc(c.cicloNumero || 1) + '</td>' +
             '<td>' + esc((c.metaFase && c.metaFase.icone ? c.metaFase.icone + ' ' : '') + (c.metaFase ? c.metaFase.curto : c.fase)) + '</td>' +

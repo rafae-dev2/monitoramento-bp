@@ -122,13 +122,104 @@ test('ciclo completo de caminhão da Vinhaça + Trator oficial 32271 fecha ciclo
   assert.equal(res.ativos[0].cicloNumero, 2);
 });
 
-test('simulador 3D cobre todas as 8 fases (Usina Chuva/AgSeq + Posto 901/906 + Base 14 + Rodovia + Roça c/ 3 T8 oficiais)', () => {
+test('auditoria real: maioria na Usina (Fundo 25) em Chuva + Offline Chave Geral, 4616 e 4618 parados por chuva na Roça (nunca em Transporte de Vinhaça no trajeto)', () => {
+  const tracker = trackerMod.criarTracker({ persistir: false });
+  const t = 1_765_040_000_000;
+
+  // 3 Tratores T8 oficiais parados por chuva / offline na roça
+  const tratores = [
+    {
+      id: 'TR-32268', numero: '32268', nome: '32268 - Trator T8', tipo: 'TRATOR DE PNEU',
+      grupoEquipamento: 'APLICAÇÃO DE VINHAÇA', cdFazenda: '177', descFazenda: 'Fazenda Boa Esperança',
+      operacao: '902 - Chuva - HR', velocidade: 0, motor: false, atraso: 5400, lat: -21.268, lon: -51.148,
+    },
+    {
+      id: 'TR-32270', numero: '32270', nome: '32270 - Trator T8', tipo: 'TRATOR DE PNEU',
+      grupoEquipamento: 'APLICAÇÃO DE VINHAÇA', cdFazenda: '177', descFazenda: 'Fazenda Boa Esperança',
+      operacao: '902 - Chuva - HR', velocidade: 0, motor: false, atraso: null, tsEquipamento: t - 4800_000, lat: -21.269, lon: -51.149,
+    },
+    {
+      id: 'TR-32271', numero: '32271', nome: '32271 - Trator T8', tipo: 'TRATOR DE PNEU',
+      grupoEquipamento: 'APLICAÇÃO DE VINHAÇA', cdFazenda: '38', descFazenda: 'Fazenda São João',
+      operacao: '902 - Chuva - HR', velocidade: 0, motor: false, atraso: 7200, lat: -21.289, lon: -51.165,
+    },
+  ];
+
+  // 6 caminhões na Usina (Fundo 25) com chuva e offline por desligamento de chave geral (incluindo 1 que veio só do stream com tsEquipamento antigo e 1 com última op 274 congelada)
+  const frotaUsina = [
+    { id: 'VN-4608', numero: '4608', grupoEquipamento: 'TRANSPORTE DE VINHAÇA', cdFazenda: '25', descFazenda: 'USINA', operacao: '902 - Chuva - HR', velocidade: 0, motor: false, atraso: 7200, lat: -21.195, lon: -51.072 },
+    { id: 'VN-4609', numero: '4609', grupoEquipamento: 'TRANSPORTE DE VINHAÇA', cdFazenda: '25', descFazenda: 'USINA', operacao: '902 - Chuva - HR', velocidade: 0, motor: false, atraso: null, tsEquipamento: t - 6000_000, lat: -21.1951, lon: -51.0721 },
+    { id: 'VN-4610', numero: '4610', grupoEquipamento: 'TRANSPORTE DE VINHAÇA', cdFazenda: '25', descFazenda: 'USINA', operacao: '902 - Chuva - HR', velocidade: 0, motor: false, atraso: 8100, lat: -21.1952, lon: -51.0722 },
+    { id: 'VN-4611', numero: '4611', grupoEquipamento: 'TRANSPORTE DE VINHAÇA', cdFazenda: '25', descFazenda: 'USINA', operacao: '274 - TRANSPORTE DE VINHACA LOCALIZADA', velocidade: 18, motor: false, atraso: 4200, lat: -21.1953, lon: -51.0723 },
+    { id: 'VN-4615', numero: '4615', grupoEquipamento: 'TRANSPORTE DE VINHAÇA', cdFazenda: '25', descFazenda: 'USINA', operacao: '902 - Chuva - HR', velocidade: 0, motor: false, atraso: 9000, lat: -21.1954, lon: -51.0724 },
+    { id: 'VN-4617', numero: '4617', grupoEquipamento: 'TRANSPORTE DE VINHAÇA', cdFazenda: '25', descFazenda: 'USINA', operacao: '902 - Chuva - HR', velocidade: 0, motor: false, atraso: 5400, lat: -21.1955, lon: -51.0725 },
+  ];
+
+  // 4618 parado por chuva na roça (Fundo 177, ao lado do T8 32268) e 4616 parado na roça SEM cdFazenda (carreador próximo ao Fundo 177) com última op 274 congelada e chave geral desligada
+  const c4618 = {
+    id: 'VN-4618', numero: '4618', grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
+    cdFazenda: '177', descFazenda: 'Fazenda Boa Esperança',
+    operacao: '902 - Chuva - HR', velocidade: 0, motor: false, atraso: 3600, lat: -21.2682, lon: -51.1482,
+  };
+  const c4616 = {
+    id: 'VN-4616', numero: '4616', grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
+    cdFazenda: '0', descFazenda: '', local: '',
+    operacao: '274 - TRANSPORTE DE VINHACA LOCALIZADA', velocidade: 12, motor: false, atraso: 3600, lat: -21.270, lon: -51.150,
+  };
+
+  const res = tracker.processarFrota([...frotaUsina, c4616, c4618, ...tratores], t);
+
+  // Nenhum caminhão pode aparecer andando na rodovia (ida_carregado / volta_vazio) nem descarregando!
+  const naRodovia = res.ativos.filter((c) => c.fase === 'ida_carregado' || c.fase === 'volta_vazio');
+  const descarregando = res.ativos.filter((c) => c.fase === 'descarregando');
+  assert.equal(naRodovia.length, 0, 'nenhum caminhão offline/chuva pode aparecer na rodovia');
+  assert.equal(descarregando.length, 0, 'nenhum caminhão offline/chuva pode aparecer descarregando');
+
+  // Todos os 6 caminhões da Usina ficam em na_usina + offline + sem trator
+  for (const num of ['4608', '4609', '4610', '4611', '4615', '4617']) {
+    const c = res.ativos.find((x) => x.numero === num);
+    assert.equal(c.fase, 'na_usina', `frota ${num} deve ficar na Usina`);
+    assert.equal(c.offline, true, `frota ${num} deve estar marcada como offline chave geral`);
+    assert.equal(c.velocidade, 0, `frota ${num} offline deve zerar velocidade exibida`);
+    assert.equal(c.tratorFrota, '', `frota ${num} na Usina não deve exibir trator`);
+  }
+  assert.equal(res.ativos.find((x) => x.numero === '4609').atrasoSeg, 6000);
+
+  // 4616 e 4618 ficam exclusivamente em parado_roca (não na Usina e não na rodovia!)
+  const a4616 = res.ativos.find((x) => x.numero === '4616');
+  const a4618 = res.ativos.find((x) => x.numero === '4618');
+  assert.equal(a4618.fase, 'parado_roca');
+  assert.equal(a4618.emChuva, true);
+  assert.equal(a4618.offline, true);
+  assert.equal(a4616.fase, 'parado_roca');
+  assert.equal(a4616.offline, true);
+  assert.ok(a4616.fundoDestino.includes('177'), '4616 sem cdFazenda deve inferir proximidade do Fundo 177 via GPS');
+
+  // Mesmo se 4616 estivesse ONLINE em 274 mas parado (vel 2 km/h drift, motor off), NUNCA entra em ida_carregado!
+  const resDrift = tracker.processarFrota([
+    ...frotaUsina,
+    { ...c4616, operacao: '274 - TRANSPORTE DE VINHACA LOCALIZADA', velocidade: 2, motor: false, atraso: 5, tsEquipamento: t - 5000 },
+    c4618,
+    ...tratores,
+  ], t + 10_000);
+  assert.equal(resDrift.ativos.find((x) => x.numero === '4616').fase, 'parado_roca');
+
+  // Resumo dos 3 tratores T8 oficiais reconhece chuva e offline tanto por atraso quanto por tsEquipamento
+  const resumoT8 = tratores.map((tr) => trackerMod.resumirTrator(tr, t));
+  assert.equal(resumoT8.every((x) => x.emChuva && x.offline), true);
+  assert.equal(resumoT8.find((x) => x.numero === '32270').atrasoSeg, 4800);
+});
+
+test('simulador 3D cobre todas as 9 fases (Usina Chuva/Offline/AgSeq + Posto 901/906 + Base 14 + Rodovia + Parado Roça + Roça c/ 3 T8 oficiais)', () => {
   const sim = trackerMod.criarSimulador();
   const inicial = sim.obterEstado();
-  assert.equal(inicial.ativos.length, 9);
+  assert.equal(inicial.ativos.length, 10);
   assert.deepEqual(inicial.tratores.map((t) => t.numero).sort(), ['32268', '32270', '32271']);
   const fasesIniciais = new Set(inicial.ativos.map((c) => c.fase));
-  assert.equal(fasesIniciais.size, 8, 'deve demonstrar todas as 8 fases simultaneamente');
+  assert.equal(fasesIniciais.size, 9, 'deve demonstrar todas as 9 fases simultaneamente');
+  assert.equal(inicial.ativos.find((c) => c.numero === '4608').offline, true);
+  assert.equal(inicial.ativos.find((c) => c.numero === '4616').fase, 'parado_roca');
+  assert.equal(inicial.tratores.find((t) => t.numero === '32270').emChuva, true);
   assert.ok(inicial.historicoPosto.length >= 1, 'deve demonstrar passagem registrada no posto 906');
   for (let i = 0; i < 60; i += 1) sim.avancar(60);
   const depois = sim.obterEstado();

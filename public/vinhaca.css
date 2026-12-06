@@ -1108,6 +1108,7 @@
 /* ==================== COLUNA DIREITA: ROÇA & TRATOR AZUL T8 ==================== */
 .vh-zone-roca {
   position: relative;
+  overflow: hidden;
   z-index: 2;
   display: flex;
   flex-direction: column;
@@ -1269,6 +1270,69 @@
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.84);
   border: 1px solid rgba(59, 130, 246, 0.4);
+}
+
+.vh-zone-roca.chovendo-roca .vh-rain-layer {
+  display: block;
+}
+
+.vh-zone-roca.chovendo-roca {
+  border-left-color: rgba(96, 165, 250, 0.72);
+}
+
+.vh-wait-yard.chuva-roca-wait {
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(59, 130, 246, 0.14) 0 8px,
+      rgba(12, 24, 44, 0.88) 8px 18px
+    );
+  border-color: rgba(96, 165, 250, 0.65);
+}
+
+.vh-wait-yard.chuva-roca-wait .vh-wait-head {
+  color: #bfdbfe;
+}
+
+.vh-wait-yard.hide {
+  display: none !important;
+}
+
+.vh-t8-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.vh-t8-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  background: rgba(7, 13, 24, 0.84);
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  font-size: 10.5px;
+  color: #dbeafe;
+  flex-wrap: wrap;
+}
+
+.vh-t8-pill.chuva {
+  border-color: rgba(96, 165, 250, 0.72);
+  background: rgba(12, 27, 52, 0.9);
+}
+
+.vh-t8-pill.offline {
+  border-color: rgba(148, 163, 184, 0.45);
+  color: #cbd5e1;
+}
+
+.vh-tag.offline {
+  background: rgba(100, 116, 139, 0.32);
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  color: #e2e8f0;
 }
 
 /* ==================== TABELAS INFERIORES ==================== */
