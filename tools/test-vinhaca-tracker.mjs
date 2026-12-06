@@ -210,13 +210,54 @@ test('auditoria real: maioria na Usina (Fundo 25) em Chuva + Offline Chave Geral
   assert.equal(resumoT8.find((x) => x.numero === '32270').atrasoSeg, 4800);
 });
 
-test('simulador 3D cobre todas as 9 fases (Usina Chuva/Offline/AgSeq + Posto 901/906 + Base 14 + Rodovia + Parado Roça + Roça c/ 3 T8 oficiais)', () => {
+test('motorista (formatarNomeMotorista) e baias organizadas da Usina (Chuva 902 · Ag. Sequência 964 · Manutenção 986/903/938)', () => {
+  assert.equal(trackerMod.formatarNomeMotorista('31004521 - CARLOS HENRIQUE DA SILVA'), 'Carlos Henrique da Silva');
+  assert.equal(trackerMod.formatarNomeMotorista('31009997 - SEM OPERADOR'), '');
+  assert.equal(trackerMod.formatarNomeMotorista('31009998 - PÁTIO OFICINA'), 'Pátio Oficina');
+
+  const tracker = trackerMod.criarTracker({ persistir: false });
+  const t = 1_765_050_000_000;
+  const res = tracker.processarFrota([
+    { id: 'VN-4608', numero: '4608', grupoEquipamento: 'TRANSPORTE DE VINHAÇA', cdFazenda: '25', operacao: '902 - Chuva - HR', descFuncionario: '31001111 - PEDRO AUGUSTO', velocidade: 0, motor: false, atraso: 3600 },
+    { id: 'VN-4609', numero: '4609', grupoEquipamento: 'TRANSPORTE DE VINHAÇA', cdFazenda: '25', operacao: '964 - Ag. Sequenc. de Trabalho', descFuncionario: '31002222 - FABIO SOUZA', velocidade: 0, motor: false, atraso: 10 },
+    { id: 'VN-4612', numero: '4612', grupoEquipamento: 'TRANSPORTE DE VINHAÇA', cdFazenda: '25', operacao: '986 - Equipamento em Manutenção', descFuncionario: '31003333 - MARCELO DE OLIVEIRA', velocidade: 0, motor: false, atraso: 2400 },
+    { id: 'VN-4613', numero: '4613', grupoEquipamento: 'TRANSPORTE DE VINHAÇA', cdFazenda: '25', operacao: '903 - Manutenção Corretiva Op.', descFuncionario: '31009998 - PÁTIO OFICINA', velocidade: 0, motor: false, atraso: 10 },
+    { id: 'VN-4614', numero: '4614', grupoEquipamento: 'TRANSPORTE DE VINHAÇA', cdFazenda: '25', operacao: '938 - Manut/Regulagem Implem.', descFuncionario: '31009997 - SEM OPERADOR', velocidade: 0, motor: false, atraso: 10 },
+  ], t);
+
+  const byNum = Object.fromEntries(res.ativos.map((c) => [c.numero, c]));
+  assert.equal(byNum['4608'].fase, 'na_usina');
+  assert.equal(byNum['4608'].apontamentoParada.categoriaUsina, 'chuva');
+  assert.equal(byNum['4608'].operador, 'Pedro Augusto');
+
+  assert.equal(byNum['4609'].fase, 'na_usina');
+  assert.equal(byNum['4609'].apontamentoParada.categoriaUsina, 'ag_sequencia');
+  assert.equal(byNum['4609'].operador, 'Fabio Souza');
+
+  assert.equal(byNum['4612'].fase, 'na_usina');
+  assert.equal(byNum['4612'].apontamentoParada.categoriaUsina, 'manutencao');
+  assert.equal(byNum['4612'].operador, 'Marcelo de Oliveira');
+
+  assert.equal(byNum['4613'].fase, 'na_usina');
+  assert.equal(byNum['4613'].apontamentoParada.categoriaUsina, 'manutencao');
+  assert.equal(byNum['4613'].operador, 'Pátio Oficina');
+
+  assert.equal(byNum['4614'].fase, 'na_usina');
+  assert.equal(byNum['4614'].apontamentoParada.categoriaUsina, 'manutencao');
+  assert.equal(byNum['4614'].operador, '');
+});
+
+test('simulador 3D cobre todas as 9 fases + 3 baias na Usina (Chuva, Ag. Sequência e Manutenção) + motoristas em toda a frota', () => {
   const sim = trackerMod.criarSimulador();
   const inicial = sim.obterEstado();
-  assert.equal(inicial.ativos.length, 10);
+  assert.equal(inicial.ativos.length, 11);
   assert.deepEqual(inicial.tratores.map((t) => t.numero).sort(), ['32268', '32270', '32271']);
+  assert.equal(inicial.tratores.every((t) => Boolean(t.operador)), true);
+  assert.equal(inicial.ativos.every((c) => Boolean(c.operador)), true);
   const fasesIniciais = new Set(inicial.ativos.map((c) => c.fase));
   assert.equal(fasesIniciais.size, 9, 'deve demonstrar todas as 9 fases simultaneamente');
+  const usinaCats = new Set(inicial.ativos.filter((c) => c.fase === 'na_usina').map((c) => c.apontamentoParada.categoriaUsina));
+  assert.deepEqual([...usinaCats].sort(), ['ag_sequencia', 'chuva', 'manutencao']);
   assert.equal(inicial.ativos.find((c) => c.numero === '4608').offline, true);
   assert.equal(inicial.ativos.find((c) => c.numero === '4616').fase, 'parado_roca');
   assert.equal(inicial.tratores.find((t) => t.numero === '32270').emChuva, true);
@@ -224,4 +265,5 @@ test('simulador 3D cobre todas as 9 fases (Usina Chuva/Offline/AgSeq + Posto 901
   for (let i = 0; i < 60; i += 1) sim.avancar(60);
   const depois = sim.obterEstado();
   assert.ok(depois.historico.length >= 1, 'deve fechar ao menos 1 ciclo completo no simulador');
+  assert.ok(Boolean(depois.historico[0].operador), 'ciclo fechado deve preservar nome do motorista');
 });

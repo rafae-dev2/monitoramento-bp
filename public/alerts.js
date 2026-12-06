@@ -404,6 +404,7 @@
   let ultimaFalaEmitida = null;
 
   const frota = new Map(); // cdEquipamento => leitura consolidada
+  const frotaVinhaca = new Map(); // espelho sem filtros de frente/grupo exclusivo para o Monitoramento Vinhaça 3D
   const estados = new Map(); // "equipamento|regra" => máquina de estados
   const ativos = new Map(); // chave => alerta exibido (somente alertas realmente em curso)
   const encerradosRecentes = new Map(); // chave => alerta recém-normalizado (evidência visual de 5 min)
@@ -1386,6 +1387,7 @@
         frente: frenteAtual,
         grupoEquipamento: grupoAtual,
       };
+      capturarRegistroVinhaca(id, q, 'stream');
       if (!frenteSelecionada({ frente: frenteAtual, frenteInferida: existente.frenteInferida, grupoEquipamento: grupoAtual }) && !manterParaInferencia(candidato)) {
         atualizarFrenteAtivos(id, frenteAtual, grupoAtual);
         frota.delete(id);
@@ -1469,7 +1471,7 @@
         const tsAguardando = agora();
         atualizarFrentesInferidas(tsAguardando);
         if (typeof window !== 'undefined' && window.MonitoramentoVinhacaUI && typeof window.MonitoramentoVinhacaUI.atualizarFrota === 'function') {
-          try { window.MonitoramentoVinhacaUI.atualizarFrota(frota, tsAguardando); } catch {}
+          try { window.MonitoramentoVinhacaUI.atualizarFrota(frotaVinhaca.size ? frotaVinhaca : frota, tsAguardando); } catch {}
         }
         const observacaoAnterior = observacaoEmAvaliacao;
         const avaliacaoAnterior = avaliacaoSoTempo;
@@ -1675,6 +1677,100 @@
     return e;
   }
 
+  function capturarRegistroVinhaca(id, reg, origem) {
+    if (!id || !reg || typeof window === 'undefined' || !window.MonitoramentoVinhacaTracker) return;
+    const vt = window.MonitoramentoVinhacaTracker;
+    const anterior = frotaVinhaca.get(id) || {};
+    const p = reg.descEquipamento ? partirEquipamento(reg.descEquipamento, id) : { numero: anterior.numero || String(id), nome: anterior.nome || '' };
+    const grupo = reg.descGrupoEquipamento != null ? String(reg.descGrupoEquipamento).trim() : (anterior.grupoEquipamento || '');
+    const frente = reg.descFrente != null ? String(reg.descFrente).trim() : (anterior.frente || '');
+    const tipo = reg.descTpEquipamento || anterior.tipo || '';
+    const tipoCompleto = reg.descFullTpEquipamento || anterior.tipoCompleto || '';
+    const candidato = {
+      id,
+      numero: p.numero || anterior.numero || String(id),
+      nome: p.nome || anterior.nome || '',
+      tipo,
+      tipoCompleto,
+      frente,
+      grupoEquipamento: grupo,
+    };
+    if (!vt.ehCaminhaoVinhaca(candidato) && !vt.ehTratorVinhaca(candidato)) return;
+    if (reg.deleted === true) {
+      frotaVinhaca.delete(id);
+      return;
+    }
+    const v = Object.assign({
+      id,
+      numero: candidato.numero,
+      nome: candidato.nome,
+      tipo,
+      tipoCompleto,
+      frente,
+      grupoEquipamento: grupo,
+      operacao: '',
+      cdOperacao: '',
+      operador: '',
+      estadoTxt: '',
+      cdEstado: '',
+      grupoOperacao: '',
+      velocidade: null,
+      rpm: null,
+      motor: null,
+      atraso: null,
+      ativo: 'T',
+      cdFazenda: '',
+      descFazenda: '',
+      local: '',
+      geohash: '',
+      tsEquipamento: 0,
+      vistoEm: 0,
+    }, anterior, candidato);
+    if (reg.descOperacao !== undefined || (reg.cdOperacao !== undefined && reg.cdOperacao !== null)) {
+      v.operacao = reg.descOperacao != null ? String(reg.descOperacao) : '';
+      v.cdOperacao = String(reg.cdOperacao || '');
+    }
+    const rawOp = origem === 'telemetria' ? reg.descFuncionario : reg.descOperador;
+    if (rawOp !== undefined && rawOp !== null) {
+      v.operador = nomeOperador(rawOp) || (/\b(?:patio\s+oficina|31009998)\b/i.test(String(rawOp)) ? 'Pátio Oficina' : '');
+    }
+    if (reg.descEstado) v.estadoTxt = String(reg.descEstado);
+    if (reg.cdEstado !== undefined) v.cdEstado = String(reg.cdEstado);
+    if (reg.descGrupoOperacao) v.grupoOperacao = String(reg.descGrupoOperacao);
+    if (origem === 'telemetria') {
+      v.velocidade = valorMedido(reg.vlVelocidade);
+      v.rpm = num(reg.vlParametro4);
+      v.motor = String(reg.vlEd1 || '0') === '1';
+      v.atraso = segundosAtraso(reg.vlTempoSemComunicacao);
+    }
+    if (reg.fgMonitoramentoAtivo != null) v.ativo = String(reg.fgMonitoramentoAtivo);
+    if (reg.cdFazenda !== undefined && reg.cdFazenda !== null) {
+      const cf = String(reg.cdFazenda).trim();
+      v.cdFazenda = cf && cf !== '0' ? cf : '';
+    } else if (reg.cdFundo !== undefined && reg.cdFundo !== null) {
+      const cfu = String(reg.cdFundo).trim();
+      v.cdFazenda = cfu && cfu !== '0' ? cfu : '';
+    }
+    if (reg.descFazenda || reg.nmFazenda || reg.descFundo) {
+      v.descFazenda = String(reg.descFazenda || reg.nmFazenda || reg.descFundo).trim();
+    }
+    if (reg.cdFazenda !== undefined || reg.cdZona !== undefined || reg.cdTalhao !== undefined) {
+      const loc = [reg.cdFazenda, reg.cdZona, reg.cdTalhao]
+        .map((x) => (x && String(x) !== '0' ? String(x) : ''))
+        .filter(Boolean)
+        .join(' / ');
+      if (loc || origem === 'telemetria') v.local = loc;
+    }
+    const ts = timestampEquipamento(reg.dtHrLocal);
+    if (ts) v.tsEquipamento = ts;
+    if (Object.prototype.hasOwnProperty.call(reg, 'geohash')) {
+      const h = String(reg.geohash || '').trim().toLowerCase();
+      if (h) v.geohash = h;
+    }
+    v.vistoEm = agora();
+    frotaVinhaca.set(id, v);
+  }
+
   /* 2) telemetria: é daqui que vêm velocidade e RPM */
   function aplicarTelemetria(linhas) {
     const lista = Array.isArray(linhas) ? linhas : [];
@@ -1690,6 +1786,7 @@
         frentes.add(String(row.descGrupoEquipamento).trim());
         gruposSet.add(String(row.descGrupoEquipamento).trim());
       }
+      capturarRegistroVinhaca(id, row, 'telemetria');
       const existente = frota.get(id) || {};
       const frenteAtual = frenteDoRegistro(row, existente, true);
       const grupoAtual = grupoDoRegistro(row, existente);
@@ -1759,8 +1856,9 @@
     // largura de banda/limite de requisições: só guarda o que a unidade tem hoje
     const corte = agora() - 30 * 60000;
     for (const [id, e] of frota) if (e.vistoEm < corte && !ativos.has(id + '|velocidade')) frota.delete(id);
+    for (const [id, v] of frotaVinhaca) if (v.vistoEm < corte) frotaVinhaca.delete(id);
     if (typeof window !== 'undefined' && window.MonitoramentoVinhacaUI && typeof window.MonitoramentoVinhacaUI.atualizarFrota === 'function') {
-      try { window.MonitoramentoVinhacaUI.atualizarFrota(frota, agora()); } catch {}
+      try { window.MonitoramentoVinhacaUI.atualizarFrota(frotaVinhaca.size ? frotaVinhaca : frota, agora()); } catch {}
     }
   }
 

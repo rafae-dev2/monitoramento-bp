@@ -7,7 +7,11 @@
   if (!TrackerMod) return;
 
   var LIVE_CHANNEL = 'bp-vinhaca-live-v2';
+  var LIVE_CHANNEL_LEGADO = 'bp-vinhaca-live-v1';
   var LIVE_STORAGE_KEY = 'bp_vinhaca_live_feed_v2';
+  var LIVE_STORAGE_KEY_LEGADO = 'bp_vinhaca_live_feed_v1';
+  var SESSION_ENDPOINT = '/.netlify/functions/session';
+  var POLL_DIRETO_MS = 25000;
 
   var trackerReal = TrackerMod.criarTracker({ persistir: true });
   var simulador = null;
@@ -17,18 +21,29 @@
   var velocidadeSim = 20;
   var aberto = false;
   var timerTick = null;
+  var timerPollDireto = null;
   var ultimaFrotaReal = [];
   var ultimoTsReal = 0;
   var ultimaSincroniaMapaTs = 0;
+  var ultimaSincroniaCanalTs = 0;
+  var origemTelemetria = '';
+  var estadoTelemetriaDireta = 'ocioso'; // ocioso | carregando | ok | erro
+  var erroTelemetriaDireta = '';
+  var sessaoDireta = null;
+  var sessaoDiretaTs = 0;
+  var buscaDiretaEmCurso = null;
   var overlayEl = null;
   var canal = null;
+  var canalLegado = null;
 
   try {
     if (typeof BroadcastChannel !== 'undefined') {
       canal = new BroadcastChannel(LIVE_CHANNEL);
+      canalLegado = new BroadcastChannel(LIVE_CHANNEL_LEGADO);
     }
   } catch (_err) {
     canal = null;
+    canalLegado = null;
   }
 
   function esc(s) {
@@ -37,6 +52,87 @@
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
+  }
+
+  function partirEquipamentoSgpa(desc, id) {
+    var s = String(desc || '').trim();
+    var m = s.match(/^(\d{3,6})\s*[-–]\s*(.*)$/);
+    if (m) return { numero: m[1], nome: m[2] || s };
+    return { numero: String(id || s), nome: s || String(id || '—') };
+  }
+
+  function segundosAtrasoSgpa(txt) {
+    if (typeof txt === 'number' && Number.isFinite(txt)) return Math.max(0, txt);
+    var s = String(txt || '');
+    var d = Number((s.match(/(\d+)\s*DIA/i) || [])[1] || 0);
+    var hms = s.match(/(\d{1,2}):\s*(\d{1,2}):\s*(\d{1,2})/);
+    if (!hms && !d) return null;
+    var seg = hms ? Number(hms[1]) * 3600 + Number(hms[2]) * 60 + Number(hms[3]) : 0;
+    return d * 86400 + seg;
+  }
+
+  function parseDataHorarioSgpa(txt) {
+    var s = String(txt || '').trim();
+    if (!s) return 0;
+    var m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2}):(\d{2})/);
+    if (m) {
+      // Horário operacional do tenant (UTC-03:00 América/São_Paulo)
+      var utc = Date.UTC(Number(m[3]), Number(m[2]) - 1, Number(m[1]), Number(m[4]), Number(m[5]), Number(m[6]));
+      return utc + 3 * 3600 * 1000;
+    }
+    var isoLocal = s.match(/^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2}):(\d{2})/);
+    if (isoLocal && !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(s)) {
+      var utcIso = Date.UTC(Number(isoLocal[1]), Number(isoLocal[2]) - 1, Number(isoLocal[3]), Number(isoLocal[4]), Number(isoLocal[5]), Number(isoLocal[6]));
+      return utcIso + 3 * 3600 * 1000;
+    }
+    var parsed = Date.parse(s);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+
+  function normalizarLinhaSgpa(row) {
+    if (!row || typeof row !== 'object') return null;
+    var id = String(row.cdEquipamento || row.idEquipamento || row.id || '').trim();
+    if (!id) return null;
+    var p = partirEquipamentoSgpa(row.descEquipamento, id);
+    var rawVel = row.vlVelocidade;
+    var velNum = (rawVel !== null && rawVel !== undefined && String(rawVel).trim() !== '' && Number.isFinite(Number(rawVel)))
+      ? Number(rawVel)
+      : 0;
+    var cf = row.cdFazenda != null && String(row.cdFazenda).trim() !== '' && String(row.cdFazenda).trim() !== '0'
+      ? String(row.cdFazenda).trim()
+      : (row.cdFundo != null && String(row.cdFundo).trim() !== '' && String(row.cdFundo).trim() !== '0' ? String(row.cdFundo).trim() : '');
+    var loc = [row.cdFazenda, row.cdZona, row.cdTalhao]
+      .map(function (v) { return v && String(v) !== '0' ? String(v) : ''; })
+      .filter(Boolean)
+      .join(' / ');
+    return {
+      id: id,
+      numero: p.numero,
+      nome: p.nome || String(row.descEquipamento || ''),
+      descEquipamento: String(row.descEquipamento || p.nome || ''),
+      tipo: String(row.descTpEquipamento || ''),
+      tipoCompleto: String(row.descFullTpEquipamento || ''),
+      grupoEquipamento: String(row.descGrupoEquipamento || '').trim(),
+      descGrupoEquipamento: String(row.descGrupoEquipamento || '').trim(),
+      frente: String(row.descFrente || '').trim(),
+      descFrente: String(row.descFrente || '').trim(),
+      operacao: String(row.descOperacao || '').trim(),
+      cdOperacao: row.cdOperacao != null ? String(row.cdOperacao) : '',
+      operador: TrackerMod.formatarNomeMotorista(row.descFuncionario || row.descOperador || ''),
+      velocidade: velNum,
+      motor: row.vlEd1 !== undefined && row.vlEd1 !== null ? String(row.vlEd1) === '1' : null,
+      rpm: Number(row.vlParametro4) || 0,
+      atraso: segundosAtrasoSgpa(row.vlTempoSemComunicacao),
+      ativo: row.fgMonitoramentoAtivo != null ? String(row.fgMonitoramentoAtivo) : 'T',
+      cdEstado: row.cdEstado != null ? String(row.cdEstado) : '',
+      estadoTxt: String(row.descEstado || ''),
+      grupoOperacao: String(row.descGrupoOperacao || ''),
+      tsEquipamento: parseDataHorarioSgpa(row.dtHrLocal),
+      cdFazenda: cf,
+      descFazenda: String(row.descFazenda || row.nmFazenda || row.descFundo || '').trim(),
+      local: loc,
+      geohash: String(row.geohash || '').trim().toLowerCase()
+    };
   }
 
   function compactarEquipamento(e) {
@@ -53,7 +149,7 @@
       descFrente: e.descFrente || e.frente || '',
       operacao: e.operacao || e.descOperacao || '',
       cdOperacao: e.cdOperacao != null ? String(e.cdOperacao) : '',
-      operador: e.operador || '',
+      operador: TrackerMod.formatarNomeMotorista(e.operador || e.descFuncionario || e.descOperador || ''),
       velocidade: e.velocidade != null && Number.isFinite(Number(e.velocidade))
         ? Number(e.velocidade)
         : (e.vlVelocidade != null && Number.isFinite(Number(e.vlVelocidade)) ? Number(e.vlVelocidade) : 0),
@@ -79,6 +175,9 @@
     if (canal) {
       try { canal.postMessage(payload); } catch (_err) { /* ignore */ }
     }
+    if (canalLegado) {
+      try { canalLegado.postMessage(payload); } catch (_err) { /* ignore */ }
+    }
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem(LIVE_STORAGE_KEY, JSON.stringify({ ts: ts, lista: listaRelevante }));
@@ -89,51 +188,231 @@
   function carregarSnapshotArmazenado() {
     try {
       if (typeof localStorage === 'undefined') return;
-      var raw = localStorage.getItem(LIVE_STORAGE_KEY);
+      var raw = localStorage.getItem(LIVE_STORAGE_KEY) || localStorage.getItem(LIVE_STORAGE_KEY_LEGADO);
       if (!raw) return;
       var data = JSON.parse(raw);
       if (!data || !Array.isArray(data.lista)) return;
       if (data.ts && Date.now() - Number(data.ts) > 15 * 60 * 1000) return;
-      ultimaFrotaReal = data.lista;
+      var normalizados = data.lista.map(compactarEquipamento);
+      ultimaFrotaReal = normalizados;
       ultimoTsReal = Number(data.ts) || Date.now();
       ultimaSincroniaMapaTs = ultimoTsReal;
-      if (data.lista.some(TrackerMod.ehCaminhaoVinhaca)) {
-        trackerReal.processarFrota(data.lista, ultimoTsReal);
+      origemTelemetria = origemTelemetria || 'mapa';
+      if (normalizados.some(TrackerMod.ehCaminhaoVinhaca)) {
+        trackerReal.processarFrota(normalizados, ultimoTsReal);
       }
     } catch (_err) { /* ignore */ }
   }
 
-  if (canal) {
-    canal.onmessage = function (ev) {
-      var msg = ev && ev.data;
-      if (!msg || typeof msg !== 'object') return;
-      if (msg.type === 'frota' && Array.isArray(msg.lista)) {
-        ultimaFrotaReal = msg.lista;
-        ultimoTsReal = Number(msg.ts) || Date.now();
-        ultimaSincroniaMapaTs = Date.now();
-        if (msg.lista.some(TrackerMod.ehCaminhaoVinhaca)) {
-          trackerReal.processarFrota(msg.lista, ultimoTsReal);
-        }
-        if (aberto && !modoSimulacao) renderizar();
-      } else if (msg.type === 'pedir-frota' && !modoPaginaDedicada && ultimaFrotaReal.length) {
-        transmitirFrotaAoVivo(ultimaFrotaReal, ultimoTsReal || Date.now());
-      } else if (msg.type === 'focar-mapa' && !modoPaginaDedicada && msg.idEquipamento) {
-        if (window.MonitoramentoMapa && typeof window.MonitoramentoMapa.focarEquipamento === 'function') {
-          window.MonitoramentoMapa.focarEquipamento(msg.idEquipamento);
-        } else if (window.MonitoramentoAlertas && typeof window.MonitoramentoAlertas.focarNoMapa === 'function') {
-          window.MonitoramentoAlertas.focarNoMapa(msg.idEquipamento);
-        }
+  function tratarMensagemCanal(ev) {
+    var msg = ev && ev.data;
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'frota' && Array.isArray(msg.lista)) {
+      var listaNorm = msg.lista.map(compactarEquipamento);
+      ultimaFrotaReal = listaNorm;
+      ultimoTsReal = Number(msg.ts) || Date.now();
+      ultimaSincroniaMapaTs = Date.now();
+      ultimaSincroniaCanalTs = ultimaSincroniaMapaTs;
+      origemTelemetria = 'mapa';
+      estadoTelemetriaDireta = 'ok';
+      erroTelemetriaDireta = '';
+      if (listaNorm.some(TrackerMod.ehCaminhaoVinhaca)) {
+        trackerReal.processarFrota(listaNorm, ultimoTsReal);
       }
-    };
+      if (aberto && !modoSimulacao) renderizar();
+    } else if (msg.type === 'pedir-frota' && !modoPaginaDedicada && ultimaFrotaReal.length) {
+      transmitirFrotaAoVivo(ultimaFrotaReal, ultimoTsReal || Date.now());
+    } else if (msg.type === 'focar-mapa' && !modoPaginaDedicada && msg.idEquipamento) {
+      if (window.MonitoramentoMapa && typeof window.MonitoramentoMapa.focarEquipamento === 'function') {
+        window.MonitoramentoMapa.focarEquipamento(msg.idEquipamento);
+      } else if (window.MonitoramentoAlertas && typeof window.MonitoramentoAlertas.focarNoMapa === 'function') {
+        window.MonitoramentoAlertas.focarNoMapa(msg.idEquipamento);
+      }
+    }
   }
+
+  if (canal) canal.onmessage = tratarMensagemCanal;
+  if (canalLegado) canalLegado.onmessage = tratarMensagemCanal;
 
   if (typeof window !== 'undefined') {
     window.addEventListener('storage', function (ev) {
-      if (ev.key === LIVE_STORAGE_KEY && ev.newValue && modoPaginaDedicada) {
+      if ((ev.key === LIVE_STORAGE_KEY || ev.key === LIVE_STORAGE_KEY_LEGADO) && ev.newValue && modoPaginaDedicada) {
         carregarSnapshotArmazenado();
         if (aberto && !modoSimulacao) renderizar();
       }
     });
+  }
+
+  /* ==================== MOTOR DIRETO DE TELEMETRIA REAL SGPA ==================== */
+  function fetchJsonTimeout(url, opcoes, timeoutMs) {
+    var ms = timeoutMs || 15000;
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = null;
+    var opts = Object.assign({}, opcoes || {});
+    if (ctrl) opts.signal = ctrl.signal;
+    var req = fetch(url, opts).then(function (res) {
+      return res.text().then(function (txt) {
+        var json = null;
+        try { json = txt ? JSON.parse(txt) : null; } catch (_e) { /* ignore */ }
+        return { res: res, json: json };
+      });
+    });
+    var lim = new Promise(function (_resolve, reject) {
+      timer = setTimeout(function () {
+        if (ctrl) try { ctrl.abort(); } catch (_e) {}
+        reject(new Error('tempo esgotado ao consultar SGPA'));
+      }, ms);
+    });
+    return Promise.race([req, lim]).finally(function () {
+      if (timer) clearTimeout(timer);
+    });
+  }
+
+  function obterSessaoDireta(forcar) {
+    if (!forcar && sessaoDireta && sessaoDireta.props && sessaoDireta.props.token && (Date.now() - sessaoDiretaTs) < 3 * 3600 * 1000) {
+      return Promise.resolve(sessaoDireta);
+    }
+    var headers = { accept: 'application/json' };
+    if (typeof window !== 'undefined' && window.__APP_KEY) headers['x-app-key'] = String(window.__APP_KEY);
+    return fetchJsonTimeout(SESSION_ENDPOINT + (forcar ? '?fresh=1' : ''), { method: 'GET', headers: headers, cache: 'no-store' }, 15000)
+      .then(function (r) {
+        if (r.res.ok && r.json && r.json.props && r.json.props.token) {
+          sessaoDireta = r.json;
+          sessaoDiretaTs = Date.now();
+          return sessaoDireta;
+        }
+        var msg = (r.json && (r.json.detalhe || r.json.error)) || ('sessão HTTP ' + r.res.status);
+        throw new Error(msg);
+      })
+      .catch(function (errSrv) {
+        if (typeof window !== 'undefined' && window.MonitoramentoLocal && typeof window.MonitoramentoLocal.temCredencial === 'function' && window.MonitoramentoLocal.temCredencial()) {
+          return window.MonitoramentoLocal.sessaoLocal(!!forcar).then(function (loc) {
+            sessaoDireta = loc;
+            sessaoDiretaTs = Date.now();
+            return loc;
+          });
+        }
+        throw errSrv;
+      });
+  }
+
+  function buscarViaProxySgpa(rota, tentarRenovar) {
+    var headers = { accept: 'application/json' };
+    if (typeof window !== 'undefined' && window.__APP_KEY) headers['x-app-key'] = String(window.__APP_KEY);
+    return fetchJsonTimeout(SESSION_ENDPOINT + '?acao=dados&rota=' + encodeURIComponent(rota), { method: 'GET', headers: headers, cache: 'no-store' }, 18000)
+      .then(function (r) {
+        if (r.res.status === 401 && tentarRenovar) {
+          return obterSessaoDireta(true).then(function () { return buscarViaProxySgpa(rota, false); });
+        }
+        if (!r.res.ok) throw new Error('proxy SGPA HTTP ' + r.res.status);
+        if (r.json && r.json.erro) throw new Error(r.json.erro);
+        return r.json && r.json.dados !== undefined ? r.json.dados : r.json;
+      });
+  }
+
+  function buscarTelemetriaSgpaDireta(forcar) {
+    if (typeof fetch !== 'function') return Promise.resolve(false);
+    if (!forcar && ultimaSincroniaCanalTs && (Date.now() - ultimaSincroniaCanalTs) < 18000) {
+      return Promise.resolve(true);
+    }
+    if (buscaDiretaEmCurso) return buscaDiretaEmCurso;
+
+    estadoTelemetriaDireta = 'carregando';
+    if (aberto && !modoSimulacao) renderizar();
+
+    buscaDiretaEmCurso = obterSessaoDireta(false)
+      .then(function (sess) {
+        var p = sess && sess.props ? sess.props : {};
+        var bu = Array.isArray(p.cdUnidadeRegional) && p.cdUnidadeRegional.length ? p.cdUnidadeRegional[0] : 1;
+        var rota = '/estatistica/monitoramento?buId=' + encodeURIComponent(bu) + '&language=pt-br';
+        var api = String(p.urlSgpa || '').replace(/\/$/, '');
+        if (!api) return buscarViaProxySgpa(rota, true);
+
+        var url = api + rota;
+        var headers = { accept: 'application/json', locale: '1', 'X-Auth-Token': p.token || '' };
+        return fetchJsonTimeout(url, { method: 'GET', headers: headers, cache: 'no-store' }, 16000)
+          .then(function (r) {
+            if (r.res.status === 401) {
+              return obterSessaoDireta(true).then(function (nova) {
+                var np = nova && nova.props ? nova.props : {};
+                var nh = { accept: 'application/json', locale: '1', 'X-Auth-Token': np.token || '' };
+                return fetchJsonTimeout(url, { method: 'GET', headers: nh, cache: 'no-store' }, 16000)
+                  .then(function (r2) {
+                    if (!r2.res.ok) throw new Error('SGPA HTTP ' + r2.res.status);
+                    return r2.json;
+                  });
+              });
+            }
+            if (r.res.status === 429) throw new Error('limite de consultas do portal (aguarde alguns segundos)');
+            if (!r.res.ok) throw new Error('SGPA HTTP ' + r.res.status);
+            return r.json;
+          })
+          .catch(function (errDireto) {
+            // Fallback automático pelo proxy Netlify em caso de CORS/rede direta
+            if (sess && sess.modo !== 'local') {
+              return buscarViaProxySgpa(rota, true);
+            }
+            throw errDireto;
+          });
+      })
+      .then(function (payload) {
+        var linhas = Array.isArray(payload)
+          ? payload
+          : (payload && Array.isArray(payload.dados) ? payload.dados : (payload && Array.isArray(payload.data) ? payload.data : []));
+        var relevantes = [];
+        for (var i = 0; i < linhas.length; i += 1) {
+          var normEq = normalizarLinhaSgpa(linhas[i]);
+          if (normEq && (TrackerMod.ehCaminhaoVinhaca(normEq) || TrackerMod.ehTratorVinhaca(normEq))) {
+            relevantes.push(normEq);
+          }
+        }
+        var agoraTs = Date.now();
+        ultimaFrotaReal = relevantes;
+        ultimoTsReal = agoraTs;
+        ultimaSincroniaMapaTs = agoraTs;
+        origemTelemetria = 'sgpa';
+        estadoTelemetriaDireta = 'ok';
+        erroTelemetriaDireta = '';
+        if (relevantes.some(TrackerMod.ehCaminhaoVinhaca)) {
+          trackerReal.processarFrota(relevantes, agoraTs);
+        }
+        try {
+          if (typeof localStorage !== 'undefined' && relevantes.length) {
+            localStorage.setItem(LIVE_STORAGE_KEY, JSON.stringify({ ts: agoraTs, lista: relevantes }));
+          }
+        } catch (_e) { /* ignore */ }
+        if (aberto && !modoSimulacao) renderizar();
+        return true;
+      })
+      .catch(function (err) {
+        estadoTelemetriaDireta = 'erro';
+        erroTelemetriaDireta = (err && err.message) ? String(err.message) : 'falha ao conectar no SGPA';
+        if (aberto && !modoSimulacao) renderizar();
+        return false;
+      })
+      .finally(function () {
+        buscaDiretaEmCurso = null;
+      });
+
+    return buscaDiretaEmCurso;
+  }
+
+  function iniciarTelemetriaDireta() {
+    if (!modoPaginaDedicada) return;
+    buscarTelemetriaSgpaDireta(true);
+    if (timerPollDireto) return;
+    timerPollDireto = setInterval(function () {
+      if (!aberto || modoSimulacao) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      buscarTelemetriaSgpaDireta(false);
+    }, POLL_DIRETO_MS);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible' && aberto && !modoSimulacao) {
+          buscarTelemetriaSgpaDireta(false);
+        }
+      });
+    }
   }
 
   function alternarTelaCheia() {
@@ -157,14 +436,15 @@
     div.innerHTML = [
       '<header class="vh-head">',
       '  <div class="vh-title-wrap">',
-      '    <span id="vh-modo-badge" class="vh-badge-live"><span class="vh-dot"></span><span id="vh-modo-txt">AO VIVO · MAPA</span></span>',
+      '    <span id="vh-modo-badge" class="vh-badge-live"><span class="vh-dot"></span><span id="vh-modo-txt">AO VIVO · SGPA</span></span>',
       '    <div>',
       '      <h1 class="vh-title">🧪 Monitoramento Vinhaça 3D · Usina · Base 14 · Scania 9 Eixos &amp; T8</h1>',
-      '      <p class="vh-sub" id="vh-sync-sub">Usina Açúcar &amp; Álcool (Fundo 25 · Chuva/Posto 901-906) ↔ Base Fundo 14 ↔ Rodovia ↔ Roça (T8 32268 · 32270 · 32271)</p>',
+      '      <p class="vh-sub" id="vh-sync-sub">Usina Açúcar &amp; Álcool (Fundo 25 · Chuva/Ag. Sequência/Manutenção · Posto 901-906) ↔ Base 14 ↔ Rodovia ↔ Roça</p>',
       '    </div>',
       '  </div>',
       '  <div class="vh-controls">',
       '    <button type="button" id="vh-btn-real" class="vh-btn ativo">📡 Telemetria Real</button>',
+      '    <button type="button" id="vh-btn-refresh" class="vh-btn" title="Buscar leitura ao vivo do SGPA agora">🔄 Atualizar</button>',
       '    <button type="button" id="vh-btn-sim" class="vh-btn">🎮 Simular 3D</button>',
       '    <button type="button" id="vh-btn-vel" class="vh-btn hide">⏩ 20x</button>',
       '    <button type="button" id="vh-btn-tv" class="vh-btn" title="Otimizar layout para Televisão / Videowall">📺 Modo TV</button>',
@@ -305,7 +585,22 @@
       modoSimulacao = false;
       atualizarBotoesModo();
       renderizar();
+      if (modoPaginaDedicada) {
+        if (canal) try { canal.postMessage({ type: 'pedir-frota' }); } catch (_e) {}
+        if (canalLegado) try { canalLegado.postMessage({ type: 'pedir-frota' }); } catch (_e) {}
+        buscarTelemetriaSgpaDireta(true);
+      }
     });
+    var btnRefresh = div.querySelector('#vh-btn-refresh');
+    if (btnRefresh) {
+      btnRefresh.addEventListener('click', function () {
+        modoSimulacao = false;
+        atualizarBotoesModo();
+        if (canal) try { canal.postMessage({ type: 'pedir-frota' }); } catch (_e) {}
+        if (canalLegado) try { canalLegado.postMessage({ type: 'pedir-frota' }); } catch (_e) {}
+        buscarTelemetriaSgpaDireta(true);
+      });
+    }
     div.querySelector('#vh-btn-sim').addEventListener('click', function () {
       if (!simulador) simulador = TrackerMod.criarSimulador();
       modoSimulacao = true;
@@ -331,11 +626,18 @@
     var badge = overlayEl.querySelector('#vh-modo-badge');
     var txt = overlayEl.querySelector('#vh-modo-txt');
     var btnReal = overlayEl.querySelector('#vh-btn-real');
+    var btnRefresh = overlayEl.querySelector('#vh-btn-refresh');
     var btnSim = overlayEl.querySelector('#vh-btn-sim');
     var btnVel = overlayEl.querySelector('#vh-btn-vel');
     badge.classList.toggle('sim', modoSimulacao);
-    txt.textContent = modoSimulacao ? 'SIMULAÇÃO 3D' : 'AO VIVO · MAPA';
+    txt.textContent = modoSimulacao
+      ? 'SIMULAÇÃO 3D'
+      : (origemTelemetria === 'sgpa' ? 'AO VIVO · SGPA' : 'AO VIVO · MAPA');
     btnReal.classList.toggle('ativo', !modoSimulacao);
+    if (btnRefresh) {
+      btnRefresh.classList.toggle('hide', modoSimulacao);
+      btnRefresh.textContent = estadoTelemetriaDireta === 'carregando' ? '⏳ Lendo...' : '🔄 Atualizar';
+    }
     btnSim.classList.toggle('ativo', modoSimulacao);
     btnVel.classList.toggle('hide', !modoSimulacao);
     btnVel.textContent = '⏩ ' + velocidadeSim + 'x';
@@ -363,6 +665,9 @@
       if (canal) {
         try { canal.postMessage({ type: 'focar-mapa', idEquipamento: idEquipamento }); } catch (_err) { /* ignore */ }
       }
+      if (canalLegado) {
+        try { canalLegado.postMessage({ type: 'focar-mapa', idEquipamento: idEquipamento }); } catch (_err) { /* ignore */ }
+      }
       return;
     }
     fechar();
@@ -380,6 +685,24 @@
     if (c.fase === F.IDA_CARREGADO || c.fase === F.AGUARDANDO_DESCARREGAMENTO) return 100;
     if (c.fase === F.DESCARREGANDO) return Math.round(Math.max(8, 100 - (c.progressoFase || 0.5) * 92));
     return 8;
+  }
+
+  var DRIVER_SVG = '<svg class="vh-driver-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.2"/><path d="M12 3v6.8"/><path d="m4.5 16.5 5.6-3.3"/><path d="m19.5 16.5-5.6-3.3"/></svg>';
+
+  function renderizarMotoristaPill(operador, compacto) {
+    var nome = TrackerMod.formatarNomeMotorista ? TrackerMod.formatarNomeMotorista(operador) : String(operador || '').trim();
+    if (!nome) {
+      return '<div class="vh-driver-pill vazio' + (compacto ? ' compact' : '') + '">' +
+        DRIVER_SVG +
+        '<span class="vh-driver-name">Sem motorista logado</span>' +
+        '</div>';
+    }
+    var isOficina = nome === 'Pátio Oficina';
+    return '<div class="vh-driver-pill' + (isOficina ? ' oficina' : '') + (compacto ? ' compact' : '') + '" title="Motorista operando agora: ' + esc(nome) + '">' +
+      DRIVER_SVG +
+      '<span class="vh-driver-label">' + (isOficina ? 'Setor:' : 'Motorista:') + '</span>' +
+      '<span class="vh-driver-name">' + esc(nome) + '</span>' +
+      '</div>';
   }
 
   function montarTagsHud(c) {
@@ -441,6 +764,7 @@
       '    <span class="vh-hud-frota">Frota ' + esc(c.numero) + ' · Ciclo #' + esc(c.cicloNumero || 1) + '</span>',
       '    <span class="vh-hud-vel">' + esc(velTxt) + '</span>',
       '  </div>',
+      '  ' + renderizarMotoristaPill(c.operador, compacto),
       '  <div class="vh-hud-tags">' + montarTagsHud(c) + '</div>',
       '</div>'
     ].join('');
@@ -471,6 +795,33 @@
     ].join('');
   }
 
+  function renderizarCardUsina(c, extraClasse) {
+    var ap = c.apontamentoParada || c.apontamentoUsina || { icone: '🏭', rotulo: c.operacao || 'Na Usina' };
+    var tempoU = c.offline && c.atrasoSeg >= 60
+      ? '🔌 Off há ' + TrackerMod.formatarMin(c.atrasoSeg * 1000)
+      : '⏱ ' + TrackerMod.formatarCronometro((c.temposVivos && c.temposVivos.na_usina) || 0);
+    var offlineTxt = c.offline
+      ? '🔌 Offline · Chave Geral' + (c.atrasoSeg >= 60 ? ' (' + TrackerMod.formatarMin(c.atrasoSeg * 1000) + ')' : '')
+      : '';
+    var clsCard = 'vh-usina-truck-card' + (c.emChuva ? ' chuva' : '') + (extraClasse ? ' ' + extraClasse : '');
+    return [
+      '<div class="' + clsCard + '" data-eq="' + esc(c.idEquipamento || c.numero) + '" title="Clique para focar no mapa">',
+      '  <div class="vh-hud-top" style="width:100%">',
+      '    <span class="vh-hud-frota">Frota ' + esc(c.numero) + '</span>',
+      '    <span class="vh-hud-vel">' + esc(tempoU) + '</span>',
+      '  </div>',
+      '  ' + renderizarMotoristaPill(c.operador, true),
+      '  <div class="vh-apont-badge">' + esc(ap.icone + ' ' + ap.rotulo) + '</div>',
+      '  <img class="vh-truck-img-raw" src="assets/vinhaca/scania-9eixos.webp" alt="Scania Branco na Usina ' + esc(c.numero) + '">',
+      '  <div class="vh-hud-tags" style="justify-content:center">',
+      '    <span class="vh-tag">📍 ' + esc(c.localAtual || 'Fundo 25 — Usina') + '</span>',
+      (offlineTxt ? '    <span class="vh-tag offline">' + esc(offlineTxt) + '</span>' : ''),
+      (c.passouPosto ? '    <span class="vh-tag posto">⛽ Posto ' + esc(c.passouPosto.codigo) + '</span>' : ''),
+      '  </div>',
+      '</div>'
+    ].join('');
+  }
+
   function renderizar() {
     if (!aberto || !overlayEl) return;
     var dados = obterDadosAtuais();
@@ -480,15 +831,22 @@
     var tratoresLista = dados.tratores || [];
     var F = TrackerMod.FASES;
 
+    atualizarBotoesModo();
+
     var syncSub = overlayEl.querySelector('#vh-sync-sub');
     if (syncSub) {
       if (modoSimulacao) {
-        syncSub.textContent = 'Modo Simulação 3D (' + velocidadeSim + 'x) · Clique em "📡 Telemetria Real" para acompanhar o mapa ao vivo';
+        syncSub.textContent = 'Modo Simulação 3D (' + velocidadeSim + 'x) · Clique em "📡 Telemetria Real" para acompanhar a frota SGPA ao vivo';
+      } else if (estadoTelemetriaDireta === 'carregando' && !ultimaSincroniaMapaTs) {
+        syncSub.textContent = '⏳ Conectando à telemetria real SGPA (Transporte de Vinhaça e Tratores T8)...';
       } else if (ultimaSincroniaMapaTs) {
         var atrasoSeg = Math.max(0, Math.round((Date.now() - ultimaSincroniaMapaTs) / 1000));
-        syncSub.textContent = '🟢 Sincronizado em tempo real com o mapa principal (há ' + atrasoSeg + 's) · Usina · Posto 901/906 · Base 14 ↔ Roça';
+        var fonteTxt = origemTelemetria === 'sgpa' ? 'Telemetria SGPA ao vivo' : 'Sincronizado com o mapa principal';
+        syncSub.textContent = '🟢 ' + fonteTxt + ' (há ' + atrasoSeg + 's) · ' + ativos.length + ' caminhões Vinhaça · ' + tratoresLista.length + ' Tratores T8';
+      } else if (estadoTelemetriaDireta === 'erro') {
+        syncSub.textContent = '⚠️ Telemetria SGPA: ' + (erroTelemetriaDireta || 'sem conexão') + ' · Clique em "🔄 Atualizar" ou mantenha o Monitoramento BP aberto';
       } else {
-        syncSub.textContent = '🟡 Aguardando sinal da aba do mapa principal · Mantenha o Monitoramento BP aberto para receber a telemetria ao vivo';
+        syncSub.textContent = '🟡 Aguardando primeira leitura da telemetria real SGPA · Clique em "🔄 Atualizar" para consultar agora';
       }
     }
 
@@ -517,7 +875,22 @@
     var filaDescarga = ativos.filter(function (c) { return c.fase === F.AGUARDANDO_DESCARREGAMENTO; });
     var descarregandoLista = ativos.filter(function (c) { return c.fase === F.DESCARREGANDO; });
     var pistaVolta = ativos.filter(function (c) { return c.fase === F.VOLTA_VAZIO; });
-    var chovendoNaUsina = naUsinaLista.some(function (c) { return c.emChuva; });
+
+    // Agrupamento organizado dos caminhões no Pátio da Usina (Chuva / Ag. Sequência / Manutenção / Outras)
+    var usinaChuva = [];
+    var usinaSeq = [];
+    var usinaManut = [];
+    var usinaOutras = [];
+    naUsinaLista.forEach(function (c) {
+      var apU = c.apontamentoParada || c.apontamentoUsina || {};
+      var cat = apU.categoriaUsina || (c.emChuva ? 'chuva' : (apU.tipo === 'ag_sequencia' ? 'ag_sequencia' : (apU.tipo === 'manutencao' ? 'manutencao' : 'outras')));
+      if (cat === 'chuva') usinaChuva.push(c);
+      else if (cat === 'ag_sequencia') usinaSeq.push(c);
+      else if (cat === 'manutencao') usinaManut.push(c);
+      else usinaOutras.push(c);
+    });
+
+    var chovendoNaUsina = usinaChuva.length > 0;
     var chovendoNaRoca = paradoRocaLista.some(function (c) { return c.emChuva; }) ||
       tratoresLista.some(function (t) { return !t.naUsina && t.emChuva; });
 
@@ -547,7 +920,8 @@
         '  <div class="vh-load-crono">' + esc(TrackerMod.formatarCronometro(ms)) + '</div>',
         '  <div class="vh-load-info">',
         '    <div class="vh-load-title">🧪 CARREGANDO NA BASE FUNDO 14 — Frota ' + esc(c.numero) + (alerta ? ' · ⚠️ EXCEDEU 40 MIN' : '') + '</div>',
-        '    <div class="vh-load-meta">' + esc(c.operacao || '800 - ABAST VINHACA BASE') + (c.operador ? ' · Motorista: ' + esc(c.operador) : '') + ' · Tanque: ' + calcularNivelTanque(c) + '%</div>',
+        '    ' + renderizarMotoristaPill(c.operador, true),
+        '    <div class="vh-load-meta">' + esc(c.operacao || '800 - ABAST VINHACA BASE') + ' · Tanque: ' + calcularNivelTanque(c) + '%</div>',
         '    <div class="vh-load-bar"><div class="vh-load-bar-fill" style="width:' + pct.toFixed(1) + '%"></div></div>',
         '  </div>',
         '</div>'
@@ -564,7 +938,8 @@
         '  <div class="vh-load-crono">' + esc(TrackerMod.formatarCronometro(msP)) + '</div>',
         '  <div class="vh-load-info">',
         '    <div class="vh-load-title">' + esc(titP) + ' NA USINA — Frota ' + esc(c.numero) + (c.alertaPosto ? ' · ⚠️ EXCEDEU ' + limP + ' MIN' : '') + '</div>',
-        '    <div class="vh-load-meta">' + esc(c.operacao || titP) + (c.operador ? ' · Motorista: ' + esc(c.operador) : '') + ' · Limite FLOW: ' + limP + ' min</div>',
+        '    ' + renderizarMotoristaPill(c.operador, true),
+        '    <div class="vh-load-meta">' + esc(c.operacao || titP) + ' · Limite FLOW: ' + limP + ' min</div>',
         '    <div class="vh-load-bar"><div class="vh-load-bar-fill" style="width:' + pctP.toFixed(1) + '%"></div></div>',
         '  </div>',
         '</div>'
@@ -572,40 +947,61 @@
     });
     overlayEl.querySelector('#vh-loading-popups').innerHTML = popupsHtml.join('');
 
-    // 3) FAIXA SUPERIOR ESQUERDA: Usina de Açúcar & Álcool (Fundo 25) + Chuva + Apontamentos + Offline Chave Geral
+    // 3) FAIXA SUPERIOR ESQUERDA: Usina de Açúcar & Álcool (Fundo 25) — Organizada por Baias (Chuva · Ag. Sequência · Manutenção · Outras)
     var usinaPanel = overlayEl.querySelector('#vh-usina-panel');
     var usinaBadge = overlayEl.querySelector('#vh-usina-status-badge');
     usinaPanel.classList.toggle('chovendo', chovendoNaUsina);
-    usinaBadge.className = 'vh-zone-badge ' + (chovendoNaUsina ? 'chuva' : 'usina');
-    usinaBadge.textContent = chovendoNaUsina ? '🌧️ CHUVA NA USINA (902)' : '🔥 AÇÚCAR & ÁLCOOL · ATIVA';
+    if (chovendoNaUsina) {
+      usinaBadge.className = 'vh-zone-badge chuva';
+      usinaBadge.textContent = '🌧️ CHUVA NA USINA (902)';
+    } else if (usinaManut.length > 0 && usinaSeq.length === 0) {
+      usinaBadge.className = 'vh-zone-badge manut';
+      usinaBadge.textContent = '🔧 MANUTENÇÃO NA USINA';
+    } else if (usinaSeq.length > 0) {
+      usinaBadge.className = 'vh-zone-badge seq';
+      usinaBadge.textContent = '⏸️ AG. SEQUÊNCIA NA USINA';
+    } else {
+      usinaBadge.className = 'vh-zone-badge usina';
+      usinaBadge.textContent = '🔥 AÇÚCAR & ÁLCOOL · ATIVA';
+    }
 
     overlayEl.querySelector('#vh-usina-count').textContent = String(naUsinaLista.length);
-    overlayEl.querySelector('#vh-usina-trucks').innerHTML = naUsinaLista.length
-      ? naUsinaLista.map(function (c) {
-        var ap = c.apontamentoParada || c.apontamentoUsina || { icone: '🏭', rotulo: c.operacao || 'Na Usina' };
-        var tempoU = c.offline && c.atrasoSeg >= 60
-          ? '🔌 Off há ' + TrackerMod.formatarMin(c.atrasoSeg * 1000)
-          : '⏱ ' + TrackerMod.formatarCronometro((c.temposVivos && c.temposVivos.na_usina) || 0);
-        var offlineTxt = c.offline
-          ? '🔌 Offline · Chave Geral' + (c.atrasoSeg >= 60 ? ' (' + TrackerMod.formatarMin(c.atrasoSeg * 1000) + ')' : '')
-          : '';
-        return [
-          '<div class="vh-usina-truck-card' + (c.emChuva ? ' chuva' : '') + '" data-eq="' + esc(c.idEquipamento || c.numero) + '" title="Clique para focar no mapa">',
-          '  <div class="vh-hud-top" style="width:100%">',
-          '    <span class="vh-hud-frota">Frota ' + esc(c.numero) + '</span>',
-          '    <span class="vh-hud-vel">' + esc(tempoU) + '</span>',
-          '  </div>',
-          '  <div class="vh-apont-badge">' + esc(ap.icone + ' ' + ap.rotulo) + '</div>',
-          '  <img class="vh-truck-img-raw" src="assets/vinhaca/scania-9eixos.webp" alt="Scania Branco na Usina ' + esc(c.numero) + '">',
-          '  <div class="vh-hud-tags" style="justify-content:center">',
-          '    <span class="vh-tag">📍 ' + esc(c.localAtual || 'Fundo 25 — Usina') + '</span>',
-          (offlineTxt ? '    <span class="vh-tag offline">' + esc(offlineTxt) + '</span>' : ''),
-          (c.passouPosto ? '    <span class="vh-tag posto">⛽ Posto ' + esc(c.passouPosto.codigo) + '</span>' : ''),
-          '  </div>',
-          '</div>'
-        ].join('');
-      }).join('')
-      : '<div class="vh-wait-empty">Nenhum caminhão parado no pátio da Usina (Fundo 25) agora.</div>';
+    var usinaTrucksEl = overlayEl.querySelector('#vh-usina-trucks');
+    if (naUsinaLista.length) {
+      var resumoChips = [
+        '<div class="vh-usina-summary">',
+        '  <span class="vh-usina-chip chuva' + (usinaChuva.length ? ' ativo' : '') + '">🌧️ Chuva <b>' + usinaChuva.length + '</b></span>',
+        '  <span class="vh-usina-chip seq' + (usinaSeq.length ? ' ativo' : '') + '">⏸️ Ag. Sequência <b>' + usinaSeq.length + '</b></span>',
+        '  <span class="vh-usina-chip manut' + (usinaManut.length ? ' ativo' : '') + '">🔧 Manutenção <b>' + usinaManut.length + '</b></span>',
+        (usinaOutras.length ? '  <span class="vh-usina-chip outras ativo">🏭 Outras / Offline <b>' + usinaOutras.length + '</b></span>' : ''),
+        '</div>'
+      ].join('');
+
+      var baias = [
+        { chave: 'chuva', titulo: '🌧️ Baia Chuva (902)', cls: 'bay-chuva', cardCls: 'chuva', lista: usinaChuva },
+        { chave: 'seq', titulo: '⏸️ Baia Aguardando Sequência (964)', cls: 'bay-sequencia', cardCls: 'sequencia', lista: usinaSeq },
+        { chave: 'manut', titulo: '🔧 Baia Manutenção / Oficina (986 · 903 · 938)', cls: 'bay-manutencao', cardCls: 'manutencao', lista: usinaManut },
+        { chave: 'outras', titulo: '🏭 Pátio Usina · Outras Paradas / Offline', cls: 'bay-outras', cardCls: '', lista: usinaOutras }
+      ];
+
+      var baiasHtml = baias
+        .filter(function (b) { return b.lista.length > 0; })
+        .map(function (b) {
+          return [
+            '<div class="vh-usina-bay ' + b.cls + '" data-bay="' + b.chave + '">',
+            '  <div class="vh-usina-bay-head">',
+            '    <span>' + esc(b.titulo) + '</span>',
+            '    <span class="vh-usina-bay-count">' + b.lista.length + ' ' + (b.lista.length === 1 ? 'caminhão' : 'caminhões') + '</span>',
+            '  </div>',
+            '  <div class="vh-usina-bay-grid">' + b.lista.map(function (c) { return renderizarCardUsina(c, b.cardCls); }).join('') + '</div>',
+            '</div>'
+          ].join('');
+        }).join('');
+
+      usinaTrucksEl.innerHTML = resumoChips + '<div class="vh-usina-bays-wrap">' + baiasHtml + '</div>';
+    } else {
+      usinaTrucksEl.innerHTML = '<div class="vh-wait-empty">Nenhum caminhão parado no pátio da Usina (Fundo 25) agora.</div>';
+    }
 
     // 4) FAIXA SUPERIOR DIREITA: Posto de Combustível & Lubrificação da Usina (901 / 906)
     var postoPanel = overlayEl.querySelector('#vh-posto-panel');
@@ -717,7 +1113,9 @@
     if (descarregandoLista.length > 0) {
       unloadContent.innerHTML = descarregandoLista.map(function (c) {
         var nivelDesc = calcularNivelTanque(c);
-        var tratorTxt = c.tratorFrota ? 'Trator Azul T8 · Frota ' + c.tratorFrota : 'Trator Azul T8 Aplicador';
+        var tratorTxt = c.tratorFrota
+          ? 'T8 ' + c.tratorFrota + (c.tratorOperador ? ' (' + c.tratorOperador + ')' : '')
+          : 'Trator Azul T8 Aplicador';
         return [
           '<div class="vh-unload-pair" data-eq="' + esc(c.idEquipamento || c.numero) + '">',
           renderizarHudBubble(c, true),
@@ -749,7 +1147,7 @@
       ].join('');
     }
 
-    // Strip de status em tempo real dos 3 tratores oficiais T8 (32268, 32270, 32271)
+    // Strip de status em tempo real dos 3 tratores oficiais T8 (32268, 32270, 32271) com nome do operador
     var t8Grid = overlayEl.querySelector('#vh-t8-status-grid');
     if (t8Grid) {
       t8Grid.innerHTML = tratoresLista.length
@@ -768,6 +1166,7 @@
           }
           return '<div class="' + cls + '" data-eq="' + esc(t.id || t.numero) + '">' +
             '<b>🚜 T8 ' + esc(t.numero) + '</b>' +
+            (t.operador ? '<span class="vh-t8-op">🧑‍✈️ ' + esc(t.operador) + '</span>' : '') +
             '<span>' + esc(t.local || 'Campo') + '</span>' +
             '<span>' + esc(stTxt) + '</span>' +
             '</div>';
@@ -794,6 +1193,7 @@
           '    <span class="vh-hud-frota">Frota ' + esc(c.numero) + '</span>',
           '    <span class="vh-hud-vel">' + esc(tempoR) + '</span>',
           '  </div>',
+          '  ' + renderizarMotoristaPill(c.operador, true),
           '  <div class="vh-apont-badge">' + esc(apR.icone + ' ' + apR.rotulo) + '</div>',
           '  <img class="vh-truck-img-raw" src="assets/vinhaca/scania-9eixos.webp" alt="Scania Branco Parado na Roça ' + esc(c.numero) + '">',
           '  <div class="vh-hud-tags" style="justify-content:center">',
@@ -822,15 +1222,21 @@
       });
     });
 
-    // 8) Tabela de Frota Ativa (reflete com precisão Chuva na Usina, Chuva na Roça, Offline Chave Geral e Posto 901/906)
+    // 8) Tabela de Frota Ativa (com Motorista, Fase, Apontamento/Offline, Tempos e Local/T8)
     overlayEl.querySelector('#vh-ativos-count').textContent = String(ativos.length);
     if (!ativos.length) {
       overlayEl.querySelector('#vh-tabela-ativos').innerHTML =
-        '<div class="vh-empty">Nenhum caminhão do grupo <b>Transporte de Vinhaça</b> transmitindo agora.<br>Assim que os caminhões da Vinhaça aparecerem no mapa, entrarão aqui em tempo real.<br>Ou clique em <b>🎮 Simular 3D</b> acima para testar toda a animação!</div>';
+        '<div class="vh-empty">' +
+        (estadoTelemetriaDireta === 'carregando'
+          ? '⏳ Buscando telemetria real dos caminhões <b>Transporte de Vinhaça</b> no portal SGPA...'
+          : (estadoTelemetriaDireta === 'erro'
+            ? '⚠️ Não foi possível ler a telemetria real agora (' + esc(erroTelemetriaDireta) + ').<br>Clique em <b>🔄 Atualizar</b> acima ou abra o <b>Monitoramento BP</b> principal na outra aba.'
+            : 'Nenhum caminhão do grupo <b>Transporte de Vinhaça</b> retornado na leitura atual.<br>Clique em <b>🔄 Atualizar</b> para consultar o SGPA novamente ou em <b>🎮 Simular 3D</b> para testar a animação.')) +
+        '</div>';
     } else {
       overlayEl.querySelector('#vh-tabela-ativos').innerHTML = [
         '<table class="vh-table"><thead><tr>',
-        '<th>Frota</th><th>Fase</th><th>Apontamento / Status</th><th>Ag. Carreg.</th><th>Carregamento</th><th>Ida</th><th>Ag. Desc.</th><th>Descarga</th><th>Local / T8</th><th>Volta</th>',
+        '<th>Frota</th><th>Motorista</th><th>Fase</th><th>Apontamento / Status</th><th>Ag. Carreg.</th><th>Carregamento</th><th>Ida</th><th>Ag. Desc.</th><th>Descarga</th><th>Local / T8</th><th>Volta</th>',
         '</tr></thead><tbody>',
         ativos.map(function (c) {
           var tv = c.temposVivos || {};
@@ -852,8 +1258,12 @@
           } else {
             apontTxt = (c.operacao || '—') + offSuf;
           }
+          var drvCell = c.operador
+            ? '<span class="vh-table-driver">' + DRIVER_SVG + '<span>' + esc(c.operador) + '</span></span>'
+            : '<span class="vh-table-driver vazio">Sem motorista</span>';
           return '<tr>' +
             '<td><b>' + esc(c.numero) + '</b> #' + esc(c.cicloNumero || 1) + '</td>' +
+            '<td>' + drvCell + '</td>' +
             '<td>' + esc((c.metaFase && c.metaFase.icone ? c.metaFase.icone + ' ' : '') + (c.metaFase ? c.metaFase.curto : c.fase)) + '</td>' +
             '<td>' + esc(apontTxt) + '</td>' +
             '<td>' + (tv.aguardando_carregamento ? esc(TrackerMod.formatarMin(tv.aguardando_carregamento)) : '—') + '</td>' +
@@ -869,7 +1279,7 @@
       ].join('');
     }
 
-    // 9) Tabela de Ciclos Fechados
+    // 9) Tabela de Ciclos Fechados (com Motorista)
     overlayEl.querySelector('#vh-hist-count').textContent = String(historico.length);
     if (!historico.length) {
       overlayEl.querySelector('#vh-tabela-hist').innerHTML =
@@ -877,13 +1287,17 @@
     } else {
       overlayEl.querySelector('#vh-tabela-hist').innerHTML = [
         '<table class="vh-table"><thead><tr>',
-        '<th>Frota</th><th>Ciclo</th><th>Posto</th><th>Carreg.</th><th>Ida</th><th>Ag. Desc.</th><th>Descarga</th><th>Fundo / T8</th><th>Volta</th><th>Total</th>',
+        '<th>Frota</th><th>Motorista</th><th>Ciclo</th><th>Posto</th><th>Carreg.</th><th>Ida</th><th>Ag. Desc.</th><th>Descarga</th><th>Fundo / T8</th><th>Volta</th><th>Total</th>',
         '</tr></thead><tbody>',
         historico.slice(0, 30).map(function (h) {
           var t = h.tempos || {};
           var pTxt = h.passouPosto ? ('⛽ ' + h.passouPosto.codigo) : '—';
+          var hDrv = h.operador
+            ? '<span class="vh-table-driver">' + DRIVER_SVG + '<span>' + esc(h.operador) + '</span></span>'
+            : '<span class="vh-table-driver vazio">—</span>';
           return '<tr>' +
             '<td><b>' + esc(h.numero) + '</b></td>' +
+            '<td>' + hDrv + '</td>' +
             '<td>#' + esc(h.cicloNumero) + '</td>' +
             '<td>' + esc(pTxt) + '</td>' +
             '<td>' + esc(TrackerMod.formatarMin(t.carregando)) + '</td>' +
@@ -947,6 +1361,10 @@
     if (canal) {
       try { canal.postMessage({ type: 'pedir-frota' }); } catch (_err) { /* ignore */ }
     }
+    if (canalLegado) {
+      try { canalLegado.postMessage({ type: 'pedir-frota' }); } catch (_err) { /* ignore */ }
+    }
+    iniciarTelemetriaDireta();
   }
 
   function abrirNovaAba() {
@@ -980,6 +1398,9 @@
     ultimaFrotaReal = relevantes;
     var temVinhaca = relevantes.some(TrackerMod.ehCaminhaoVinhaca);
     if (temVinhaca) {
+      origemTelemetria = origemTelemetria || 'mapa';
+      estadoTelemetriaDireta = 'ok';
+      erroTelemetriaDireta = '';
       trackerReal.processarFrota(relevantes, ultimoTsReal);
     }
     if (!modoPaginaDedicada) {
@@ -994,6 +1415,7 @@
     iniciarPaginaDedicada: iniciarPaginaDedicada,
     fechar: fechar,
     atualizarFrota: atualizarFrota,
+    atualizarTelemetriaAgora: function () { return buscarTelemetriaSgpaDireta(true); },
     estaAberto: function () { return aberto; },
     trackerReal: trackerReal
   };

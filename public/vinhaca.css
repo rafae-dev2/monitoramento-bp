@@ -430,8 +430,129 @@
 }
 
 .vh-usina-trucks {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.vh-usina-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vh-usina-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  color: #94a3b8;
+}
+
+.vh-usina-chip b {
+  font-weight: 900;
+  color: #e2e8f0;
+}
+
+.vh-usina-chip.chuva.ativo {
+  background: rgba(37, 99, 235, 0.24);
+  border-color: rgba(96, 165, 250, 0.62);
+  color: #dbeafe;
+}
+
+.vh-usina-chip.seq.ativo {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: rgba(251, 191, 36, 0.62);
+  color: #fef3c7;
+}
+
+.vh-usina-chip.manut.ativo {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(248, 113, 113, 0.65);
+  color: #fee2e2;
+}
+
+.vh-usina-chip.outras.ativo {
+  background: rgba(100, 116, 139, 0.28);
+  border-color: rgba(148, 163, 184, 0.5);
+  color: #f1f5f9;
+}
+
+.vh-usina-bays-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.vh-usina-bay {
+  border-radius: 14px;
+  padding: 8px 9px;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(148, 163, 184, 0.04) 0 1px,
+      transparent 1px 44px
+    ),
+    rgba(6, 11, 21, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-left-width: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.vh-usina-bay.bay-chuva {
+  border-color: rgba(96, 165, 250, 0.42);
+  border-left-color: #60a5fa;
+  background: rgba(10, 22, 44, 0.74);
+}
+
+.vh-usina-bay.bay-sequencia {
+  border-color: rgba(251, 191, 36, 0.42);
+  border-left-color: #fbbf24;
+  background: rgba(34, 24, 10, 0.52);
+}
+
+.vh-usina-bay.bay-manutencao {
+  border-color: rgba(248, 113, 113, 0.45);
+  border-left-color: #f87171;
+  background: rgba(38, 13, 18, 0.54);
+}
+
+.vh-usina-bay-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #e2e8f0;
+}
+
+.vh-usina-bay.bay-chuva .vh-usina-bay-head { color: #bfdbfe; }
+.vh-usina-bay.bay-sequencia .vh-usina-bay-head { color: #fde68a; }
+.vh-usina-bay.bay-manutencao .vh-usina-bay-head { color: #fecaca; }
+
+.vh-usina-bay-count {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #f8fafc;
+}
+
+.vh-usina-bay-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
   gap: 8px;
 }
 
@@ -440,18 +561,34 @@
   z-index: 4;
   padding: 7px 9px;
   border-radius: 12px;
-  background: rgba(7, 13, 24, 0.84);
-  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(7, 13, 24, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.26);
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 4px;
   cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease;
+}
+
+.vh-usina-truck-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(56, 189, 248, 0.72);
 }
 
 .vh-usina-truck-card.chuva {
   border-color: rgba(96, 165, 250, 0.7);
-  background: rgba(12, 25, 48, 0.88);
+  background: rgba(12, 25, 48, 0.9);
+}
+
+.vh-usina-truck-card.sequencia {
+  border-color: rgba(251, 191, 36, 0.62);
+  background: rgba(34, 24, 9, 0.86);
+}
+
+.vh-usina-truck-card.manutencao {
+  border-color: rgba(248, 113, 113, 0.68);
+  background: rgba(42, 13, 18, 0.88);
 }
 
 .vh-usina-truck-card .vh-truck-img-raw {
@@ -474,6 +611,112 @@
   background: rgba(37, 99, 235, 0.32);
   border: 1px solid rgba(96, 165, 250, 0.55);
   color: #bfdbfe;
+}
+
+.vh-usina-truck-card.sequencia .vh-apont-badge {
+  background: rgba(245, 158, 11, 0.25);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  color: #fef3c7;
+}
+
+.vh-usina-truck-card.manutencao .vh-apont-badge {
+  background: rgba(239, 68, 68, 0.26);
+  border: 1px solid rgba(248, 113, 113, 0.6);
+  color: #fecaca;
+}
+
+/* ==================== PILL PREMIUM DE MOTORISTA ==================== */
+.vh-driver-pill {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, rgba(16, 185, 129, 0.18), rgba(56, 189, 248, 0.12));
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  color: #ecfdf5;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow: hidden;
+}
+
+.vh-driver-pill.compact {
+  padding: 2px 7px;
+  font-size: 10px;
+}
+
+.vh-driver-pill.oficina {
+  background: linear-gradient(90deg, rgba(239, 68, 68, 0.22), rgba(245, 158, 11, 0.14));
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fee2e2;
+}
+
+.vh-driver-pill.vazio {
+  background: rgba(30, 41, 59, 0.58);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #94a3b8;
+}
+
+.vh-driver-ico {
+  flex: 0 0 auto;
+  color: #34d399;
+}
+
+.vh-driver-pill.oficina .vh-driver-ico {
+  color: #f87171;
+}
+
+.vh-driver-pill.vazio .vh-driver-ico {
+  color: #64748b;
+}
+
+.vh-driver-label {
+  flex: 0 0 auto;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.vh-driver-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.vh-driver-pill.vazio .vh-driver-name {
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.vh-table-driver {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.34);
+  color: #ecfdf5;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.vh-table-driver.vazio {
+  background: transparent;
+  border-color: transparent;
+  color: #64748b;
+  font-weight: 600;
+  padding: 0;
+}
+
+.vh-t8-op {
+  color: #86efac;
+  font-weight: 700;
 }
 
 /* Posto de Combustível & Lubrificação da Usina (901 / 906) */
@@ -642,6 +885,18 @@
   background: rgba(59, 130, 246, 0.35);
   color: #dbeafe;
   border-color: rgba(147, 197, 253, 0.75);
+}
+
+.vh-zone-badge.seq {
+  background: rgba(245, 158, 11, 0.28);
+  color: #fef3c7;
+  border-color: rgba(251, 191, 36, 0.72);
+}
+
+.vh-zone-badge.manut {
+  background: rgba(239, 68, 68, 0.3);
+  color: #fee2e2;
+  border-color: rgba(248, 113, 113, 0.75);
 }
 
 .vh-bay-stage {
@@ -1462,7 +1717,8 @@
     font-size: 14px;
   }
   .vh-sub {
-    display: none;
+    font-size: 10.5px;
+    line-height: 1.3;
   }
   .vh-controls {
     width: 100%;
@@ -1487,7 +1743,7 @@
   .vh-usina-grid {
     grid-template-columns: 1fr;
   }
-  .vh-usina-trucks {
+  .vh-usina-bay-grid {
     grid-template-columns: 1fr;
   }
   .vh-lane {
