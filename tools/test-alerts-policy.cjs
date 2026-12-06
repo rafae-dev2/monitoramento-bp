@@ -344,14 +344,113 @@ assert.equal(policy.interpretarComandoCoa('fixar painel').acao, 'fixar');
 assert.equal(policy.CATEGORIAS.length, 23);
 assert.equal(policy.CATEGORIAS.includes('turno'), false);
 assert.equal(policy.CATEGORIAS.includes('qualidadeColheita'), false);
-assert.equal(policy.PARADAS.length, 27);
+assert.equal(policy.PARADAS.length, 43);
 assert.equal(policy.ehAlertaSeguranca('abastecimentoMotorLigado'), true);
 assert.equal(policy.ehAlertaSeguranca('chaveGeralLigada'), false);
 assert.equal(policy.paradaImprodutiva({ operacao: '3520 - Troca de Facas' }).id, 'trocaFacas');
+assert.equal(policy.paradaImprodutiva({ operacao: '962 - Troca Facas' }).id, 'trocaFacas');
 assert.equal(policy.paradaImprodutiva({ operacao: '3500 - Lavagem de Equipamento' }).id, 'lavagemEquipamento');
+assert.equal(policy.paradaImprodutiva({ operacao: '929 - Lavagem - HR' }).id, 'lavagemEquipamento');
 assert.equal(policy.paradaImprodutiva({ operacao: 'Trocando Julieta' }).id, 'trocaJulietaEngate');
 assert.equal(policy.paradaImprodutiva({ operacao: 'Fila Balança Entrada' }).id, 'filaBalancaPatio');
 assert.equal(policy.paradaImprodutiva({ operacao: 'Abastecimento de Combustível' }).id, 'abastLubrifExcedido');
+assert.equal(policy.paradaImprodutiva({ operacao: '800 - ABAST VINHACA BASE' }).id, 'abastVinhacaBase');
+assert.equal(policy.categoria('', 'VINHACA_40'), 'velocidade');
+assert.equal(policy.categoria('', 'ALARME_CANAV_VEL_USINA_23'), 'velocidade');
+
+// Tabelas oficiais de tempos FLOW Apoio (TEMPOS_(1).xlsx):
+{
+  const apoioFlow = { tipo: 'CAMINHÃO APOIO', grupoEquipamento: 'CAMINHÕES BOMBEIROS' };
+  const comboio = { tipo: 'CAMINHÃO COMBOIO', grupoEquipamento: 'COMBOIO' };
+  const oficina = { tipo: 'CAMINHÃO OFICINA', grupoEquipamento: 'OFICINA VOLANTE' };
+  const quad = { tipo: 'QUADRICICLO', grupoEquipamento: 'QUADRICICLO' };
+
+  assert.equal(policy.perfilOperacional(apoioFlow), 'apoio_flow');
+  assert.equal(policy.perfilOperacional(comboio), 'comboio');
+  assert.equal(policy.perfilOperacional(oficina), 'oficina');
+  assert.equal(policy.perfilOperacional(quad), 'quadriciclo');
+
+  // Caminhão Apoio FLOW
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...apoioFlow, operacao: '901 - ABASTECIMENTO' }), { ...apoioFlow, operacao: '901 - ABASTECIMENTO' }), 10);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...apoioFlow, operacao: '906 - LUBRIFICAÇÃO' }), { ...apoioFlow, operacao: '906 - LUBRIFICAÇÃO' }), 30);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...apoioFlow, operacao: '929 - LAVAGEM' }), { ...apoioFlow, operacao: '929 - LAVAGEM' }), 40);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...apoioFlow, operacao: '903 - MAN COR OPERADOR' }), { ...apoioFlow, operacao: '903 - MAN COR OPERADOR' }), 10);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...apoioFlow, operacao: '917 - AG COMBOIO' }), { ...apoioFlow, operacao: '917 - AG COMBOIO' }), 5);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...apoioFlow, operacao: '925 - TROCA DE TURNO' }), { ...apoioFlow, operacao: '925 - TROCA DE TURNO' }), 5);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...apoioFlow, operacao: '943 - EQUIP ENCALHADO' }), { ...apoioFlow, operacao: '943 - EQUIP ENCALHADO' }), 5);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...apoioFlow, operacao: '963 - CHECKLIST' }), { ...apoioFlow, operacao: '963 - CHECKLIST' }), 5);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...apoioFlow, operacao: '965 - COMPRIMINDO AR' }), { ...apoioFlow, operacao: '965 - COMPRIMINDO AR' }), 10);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...apoioFlow, operacao: '966 - AG LIB TRAFEGO' }), { ...apoioFlow, operacao: '966 - AG LIB TRAFEGO' }), 5);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...apoioFlow, operacao: '987 - HIGIENE PESSOAL' }), { ...apoioFlow, operacao: '987 - HIGIENE PESSOAL' }), 10);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...apoioFlow, operacao: '978 - ENG/DESENG IMPL' }), { ...apoioFlow, operacao: '978 - ENG/DESENG IMPL' }), 10);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...apoioFlow, operacao: '991 - EMB/DESEMB EQUIP' }), { ...apoioFlow, operacao: '991 - EMB/DESEMB EQUIP' }), 15);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...apoioFlow, operacao: '964 - AG. SEQUENC. DE TRABALHO', cdFazenda: '42' }), { ...apoioFlow, operacao: '964 - AG. SEQUENC. DE TRABALHO', cdFazenda: '42' }), 5);
+  assert.equal(policy.limiteSemApontamento({}, apoioFlow), 3);
+  assert.equal(policy.limiteRefeicao({}, apoioFlow), 60);
+
+  // Caminhão Comboio
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...comboio, operacao: '701 - ABASTECIMENTO' }), { ...comboio, operacao: '701 - ABASTECIMENTO' }), 0);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...comboio, operacao: '702 - LUBRIFICACAO IMPLEMENTO' }), { ...comboio, operacao: '702 - LUBRIFICACAO IMPLEMENTO' }), 40);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...comboio, operacao: '703 - LUBRIFICACAO COLHEDORA' }), { ...comboio, operacao: '703 - LUBRIFICACAO COLHEDORA' }), 35);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...comboio, operacao: '704 - LUBRIFICACAO TRATOR TRANSBORDO' }), { ...comboio, operacao: '704 - LUBRIFICACAO TRATOR TRANSBORDO' }), 25);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...comboio, operacao: '705 - TROCA DE OLEO SIMPLES' }), { ...comboio, operacao: '705 - TROCA DE OLEO SIMPLES' }), 60);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...comboio, operacao: '706 - TROCA DE OLEO COMPLETA' }), { ...comboio, operacao: '706 - TROCA DE OLEO COMPLETA' }), 85);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...comboio, operacao: '709 - REPOSIÇÃO E DESCARTE MATERIAIS' }), { ...comboio, operacao: '709 - REPOSIÇÃO E DESCARTE MATERIAIS' }), 0);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...comboio, operacao: '710 - AG EQUIP EM OPERACAO' }), { ...comboio, operacao: '710 - AG EQUIP EM OPERACAO' }), 5);
+  assert.equal(policy.limiteRefeicao({}, comboio), 30);
+
+  // Caminhão Oficina
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...oficina, operacao: '709 - REP E DESCARTE MATERIAIS' }), { ...oficina, operacao: '709 - REP E DESCARTE MATERIAIS' }), 10);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...oficina, operacao: '925 - TROCA DE TURNO' }), { ...oficina, operacao: '925 - TROCA DE TURNO' }), 5);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...oficina, operacao: '965 - COMPRIMINDO AR' }), { ...oficina, operacao: '965 - COMPRIMINDO AR' }), 10);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...oficina, operacao: '987 - HIGIENE PESSOAL' }), { ...oficina, operacao: '987 - HIGIENE PESSOAL' }), 10);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...oficina, operacao: '710 - AG EQUIP EM OPERACAO' }), { ...oficina, operacao: '710 - AG EQUIP EM OPERACAO' }), 0);
+  assert.equal(policy.limiteRefeicao({}, oficina), 0);
+
+  // Quadriciclo
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...quad, operacao: '981 - ABAST. DE INSUMO' }), { ...quad, operacao: '981 - ABAST. DE INSUMO' }), 10);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...quad, operacao: '933 - AGUAR. ABAST DE INSUMO' }), { ...quad, operacao: '933 - AGUAR. ABAST DE INSUMO' }), 10);
+  assert.equal(policy.limiteRefeicao({}, quad), 60);
+}
+
+// Tabelas oficiais de tempos COA (PLANILHA__ATUAÇÃO_NOVAAA_(1).xlsx):
+{
+  const colhedora = { tipo: 'COLHEDORA', grupoEquipamento: 'COLHEITA' };
+  const transbordo = { tipo: 'TRANSBORDO', grupoEquipamento: 'COLHEITA' };
+  const linhaAmarela = { tipo: 'MOTONIVELADORA', grupoEquipamento: 'LINHA AMARELA' };
+  const tpl = { tipo: 'TRATOR DE PNEU LEVE', grupoEquipamento: 'TRATOS CULTURAIS' };
+  const tplVinhaca = { numero: '32270', tipo: 'TRATOR DE PNEU LEVE', grupoEquipamento: 'VINHAÇA LOCALIZADA' };
+  const tplSoja = { tipo: 'TRATOR DE PNEU LEVE', grupoEquipamento: 'PLANTIO DE SOJA' };
+  const canavieiro = { tipo: 'CAMINHAO CANAVIEIRO', grupoEquipamento: 'CAMINHÃO CANAVIEIRO' };
+
+  // Colheita (Colhedora + Transbordo)
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...colhedora, operacao: '974 - Fila Única' }), { ...colhedora, operacao: '974 - Fila Única' }), 40);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...colhedora, operacao: '929 - Lavagem - HR' }), { ...colhedora, operacao: '929 - Lavagem - HR' }), 30);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...colhedora, operacao: '997 - Calibração' }), { ...colhedora, operacao: '997 - Calibração' }), 10);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...transbordo, operacao: '997 - Calibração' }), { ...transbordo, operacao: '997 - Calibração' }), 20);
+  assert.equal(policy.limiteRefeicao({}, colhedora), 33);
+  assert.equal(policy.limiteRefeicao({}, transbordo), 33);
+
+  // Linha Amarela
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...linhaAmarela, operacao: '929 - Lavagem - HR' }), { ...linhaAmarela, operacao: '929 - Lavagem - HR' }), 30);
+  assert.equal(policy.limiteRefeicao({}, linhaAmarela), 60);
+
+  // TPL
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...tpl, operacao: '901 - Abastecimento' }), { ...tpl, operacao: '901 - Abastecimento' }), 15);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...tpl, operacao: '906 - Lubrificação' }), { ...tpl, operacao: '906 - Lubrificação' }), 30);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...tpl, operacao: '938 - Manut/Regulagem Implem.' }), { ...tpl, operacao: '938 - Manut/Regulagem Implem.' }), 10);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...tpl, operacao: '965 - Comprimindo Ar' }), { ...tpl, operacao: '965 - Comprimindo Ar' }), 5);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...tpl, operacao: '977 - Aferição' }), { ...tpl, operacao: '977 - Aferição' }), 10);
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...tpl, operacao: '981 - Abastecimento de Produto' }), { ...tpl, operacao: '981 - Abastecimento de Produto' }), 10);
+  assert.equal(policy.limiteSemApontamento({}, tpl), 1);
+  assert.equal(policy.limiteRefeicao({}, tpl), 60);
+  assert.equal(policy.limiteRefeicao({}, tplVinhaca), 33);
+  assert.equal(policy.limiteRefeicao({}, tplSoja), 30);
+
+  // Caminhão Canavieiro
+  assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...canavieiro, operacao: '929 - Lavagem - HR' }), { ...canavieiro, operacao: '929 - Lavagem - HR' }), 30);
+  assert.equal(policy.limiteRefeicao({}, canavieiro), 33);
+}
 
 assert.ok(policy.operandoSemOperador({ operador: '', operadorBruto: '9999 - Sem Operador', operacao: '101 - Colheita', motor: true, rpm: 1800, velocidade: 6.2 }));
 assert.equal(policy.operandoSemOperador({ operador: 'Carlos Eduardo', operadorBruto: 'Carlos Eduardo', operacao: '101 - Colheita', motor: true, rpm: 1800, velocidade: 6.2 }), null);

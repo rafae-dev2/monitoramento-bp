@@ -3131,12 +3131,15 @@
     const st = marcar(e.id, 'semApontamento', liga, ts, null);
     if (!liga && !st.firing) encerrarAlertaComEvidencia(st.chave, 'operador realizou apontamento');
     if (!st.firing) return;
-    const min = Math.max(1, num(cfg.minutosSemApontamento) || 5);
+    const min = typeof policy.limiteSemApontamento === 'function'
+      ? policy.limiteSemApontamento(cfg, e)
+      : Math.max(1, num(cfg.minutosSemApontamento) || 5);
     const durou = (ts - inicioReal(st, e)) / 60000;
     if (durou < min) return;
     // motor ocioso + sem apontamento já tem alerta combinado próprio: evita fala dupla
     const combinado = estados.get(String(e.id) + '|ociosoSemApontamento');
-    if (combinado && combinado.firing && combinado.emitido) return;
+    const minOcioso = Math.max(1, num(cfg.minutosOcioso) || 10);
+    if (combinado && combinado.firing && (combinado.emitido || (ts - inicioReal(combinado, e)) / 60000 >= minOcioso)) return;
     if (!podeDisparar(st, ts)) return;
     emitir({
       chave: st.chave,
@@ -3152,7 +3155,7 @@
   /* Paradas improdutivas de maior impacto: alerta após a tolerância de cada uma. */
   function regraParada(e, ts) {
     const p = e.operacaoConfirmada === true ? policy.paradaImprodutiva(e) : null;
-    const lim = p ? policy.limiteParada(cfg, p) : 0;
+    const lim = p ? policy.limiteParada(cfg, p, e) : 0;
     const anterior = paradaAtual.get(e.id);
     if (anterior && (!p || anterior !== p.id) && !avaliacaoSoTempo) {
       const velho = marcar(e.id, 'parada:' + anterior, false, ts, null);

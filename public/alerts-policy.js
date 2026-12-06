@@ -119,7 +119,7 @@
     if (/\b(?:incendio|fogo|queimada|combate\s+a?\s*incendio|sinistro|emergencia\s+fogo)\b/.test(desc)) {
       return 'emergencia';
     }
-    if (/(?:velocidade|controle_vel|alarme_vel)/.test(desc) || /\bvl\s*_?\s*60\s*km\s*\/\s*h\b/.test(desc)) {
+    if (/(?:velocidade|controle_vel|alarme_vel|alarme_canav_vel|vinhaca_40)/.test(desc) || /\bvl\s*_?\s*60\s*km\s*\/\s*h\b/.test(desc)) {
       return 'velocidade';
     }
     return 'generico';
@@ -262,36 +262,97 @@
     return /^(?:(?:no\s+)?aguarde\b|ag(?:uardando|uard)?\s+(?:carreg\w*|transb\w*|colh\w*|manobra|vez|fila|frente|entrada|area|sequenc\w*|liber\w*|caminh\w*)|fila\s+(?:unica|carreg\w*|frente|caminh\w*)|espera\s+(?:de\s+)?carreg\w*)/.test(op);
   }
 
-  /* Paradas improdutivas de maior impacto (ranking SGPA 23/10–22/11/2026). */
+  /* Paradas improdutivas de maior impacto (ranking SGPA + tabelas operacionais FLOW Apoio, COA e Portal SGPA). */
   var PARADAS = [
     { id: 'agColhedoraParadaRapida', nome: 'AG colhedora parada rápida (983)', min: 10, codigo: '983', re: /^ag(?:uardando|uard)? colhedora parada rapida/ },
     { id: 'faltaTransbordo', nome: 'Falta de transbordo (colhedora)', min: 1, re: /^falta (?:de )?transbordo/ },
-    { id: 'aguardManobraTransbordo', nome: 'Aguardando manobra de transbordo', min: 5, re: /^ag(?:uardando|uard)? manobra (?:de )?transbordo/ },
-    { id: 'filaUnica', nome: 'Fila única (transbordo)', min: 20, re: /^fila unica/ },
-    { id: 'aguardandoCarregamento', nome: 'Aguardando carregamento (caminhão)', min: 30, re: /^ag(?:uardando|uard)? carreg/ },
+    { id: 'aguardManobraTransbordo', nome: 'Aguardando manobra de transbordo', min: 5, codigo: '971', re: /^ag(?:uardando|uard)? manobra (?:de )?transbordo/ },
+    { id: 'filaUnica', nome: 'Fila única (transbordo)', min: 20, codigo: '974', re: /^fila unica/ },
+    { id: 'aguardandoCarregamento', nome: 'Aguardando carregamento (caminhão)', min: 30, codigo: '908', re: /^ag(?:uardando|uard)? carreg/ },
     { id: 'agSequencTrabalho', nome: 'Ag. sequência de trabalho', min: 20, codigo: '964', re: /^ag(?:uardando|uard)? sequenc/ },
     { id: 'trocaDeTurno', nome: 'Troca de turno excedida', min: 5, codigo: '925', re: /\btroca\s+(?:de\s+)?turno\b/ },
-    { id: 'aguardLiberarTrafego', nome: 'Aguardando liberar tráfego', min: 20, re: /^ag(?:uardando|uard)? liberar trafego/ },
-    { id: 'aguardandoColhedoraAlocada', nome: 'Aguardando colhedora alocada', min: 15, re: /^ag(?:uardando|uard)? colhedora alocada/ },
+    { id: 'aguardLiberarTrafego', nome: 'Aguardando liberar tráfego', min: 20, codigo: '966', re: /^ag(?:uardando|uard)? lib(?:erar)? trafego/ },
+    { id: 'aguardandoColhedoraAlocada', nome: 'Aguardando colhedora alocada', min: 15, codigo: '985', re: /^ag(?:uardando|uard)? colhedora alocada/ },
     { id: 'aguardReboqueCaminhao', nome: 'Aguardando reboque do caminhão', min: 15, re: /^ag(?:uardando|uard)? reboque caminhao/ },
     { id: 'aguardBasculamento', nome: 'Aguardando basculamento', min: 15, re: /^ag(?:uardando|uard)? bascul/ },
-    { id: 'equipamentoEncalhado', nome: 'Equipamento encalhado', min: 10, re: /^equipamento encalhado/ },
-    { id: 'faltaOperador', nome: 'Falta operador', min: 5, re: /^falta (?:de )?operador/ },
+    { id: 'equipamentoEncalhado', nome: 'Equipamento encalhado', min: 10, codigo: '943', re: /^equip(?:amento)? encalhado/ },
+    { id: 'faltaOperador', nome: 'Falta operador', min: 5, codigo: '926', re: /^falta (?:de )?operador/ },
     { id: 'paradaIndustrial', nome: 'Parada industrial (911)', min: 30, codigo: '911', re: /^parada industrial/ },
-    { id: 'aguardMuda', nome: 'Aguardando muda (plantio)', min: 15, re: /^ag(?:uardando|uard)? (?:muda|carreg\w* (?:de )?muda)/ },
-    { id: 'aguardInsumo', nome: 'Aguardando insumo/adubo/calda', min: 15, re: /^ag(?:uardando|uard)? (?:insumo|adubo|fertilizante|calda|defensivo|herbicida|vinhaca)/ },
+    { id: 'aguardMuda', nome: 'Aguardando muda (plantio)', min: 15, re: /^ag(?:uardando|uard)? (?:cana )?(?:muda|carreg\w* (?:de )?muda)/ },
+    { id: 'aguardInsumo', nome: 'Aguardando insumo/adubo/calda', min: 15, codigos: ['918', '933'], re: /^(?:ag(?:uardando|uard|uar)? (?:abast(?:ecimento)? (?:de )?)?(?:insumo|adubo|fertilizante|calda|defensivo|herbicida|vinhaca)|falta (?:de )?insumos? ou agua)/ },
     { id: 'aguardAgua', nome: 'Aguardando água / pipa', min: 15, re: /^ag(?:uardando|uard)? (?:agua|pipa|caminhao pipa)/ },
-    { id: 'aguardComboio', nome: 'Aguardando comboio/abastecimento', min: 20, re: /^ag(?:uardando|uard)? (?:comboio|abastec)/ },
+    { id: 'aguardComboio', nome: 'Aguardando comboio/abastecimento', min: 20, codigo: '917', re: /^ag(?:uardando|uard)? (?:comboio|abastec)/ },
     { id: 'aguardOrdemServico', nome: 'Aguardando ordem de serviço / liberação de área', min: 20, re: /^(?:ag(?:uardando|uard)? (?:ordem|os\b|liberacao|area|instru|orientacao|topograf))|^sem (?:ordem|os\b)/ },
     { id: 'aguardPrancha', nome: 'Aguardando prancha/transporte', min: 30, re: /^ag(?:uardando|uard)? (?:transp\w* )?\(?prancha/ },
     { id: 'aguardMecanico', nome: 'Aguardando mecânico/socorro', min: 30, re: /^ag(?:uardando|uard)? (?:mecanico|socorro|manutencao|borracheiro|eletricista)/ },
-    { id: 'emManutencao', nome: 'Em manutenção (mecânica/borracharia)', min: 45, re: /^(?:em )?manutencao\b|^borracharia\b|^mecanica\b|^eletrica\b|^oficina\b/ },
-    { id: 'trocaFacas', nome: 'Troca de facas excedida (colhedora)', min: 20, codigo: '3520', re: /^troca (?:de )?facas/ },
-    { id: 'lavagemEquipamento', nome: 'Lavagem / limpeza de equipamento', min: 45, codigo: '3500', re: /^(?:lavagem|limpeza)(?: de equipamento)?/ },
-    { id: 'trocaJulietaEngate', nome: 'Troca de julieta / engate de implemento', min: 15, re: /^(?:trocando julieta|troca de julieta|engate\s*desengate|desengate de implemento)/ },
-    { id: 'filaBalancaPatio', nome: 'Fila de balança / descarga indústria', min: 25, re: /^(?:fila balanca|balanca entrada|balanca saida|aguard\w* desc\w* (?:na )?industria|apos descarregar cana na mesa)/ },
-    { id: 'abastLubrifExcedido', nome: 'Abastecimento / lubrificação excedido', min: 20, re: /^(?:abastecimento(?: de)? (?:insumo|combustivel|diesel|lubrificacao)|lubrificacao\b)/ }
+    { id: 'emManutencao', nome: 'Em manutenção (mecânica/borracharia)', min: 45, codigos: ['986', '930', '948'], re: /^(?:em )?manutencao\b|^equipamento em manutencao\b|^manut(?:encao)? corret(?:iva)? mecan|^manut(?:encao)? oficina terceiro|^borracharia\b|^mecanica\b|^eletrica\b|^oficina\b/ },
+    { id: 'manCorOperador', nome: 'Manutenção corretiva operador (903)', min: 10, codigo: '903', re: /^man(?:ut(?:encao)?)? cor(?:retiva)? op/ },
+    { id: 'manutRegulagemImplem', nome: 'Manutenção / regulagem de implemento (938)', min: 10, codigo: '938', re: /^manut(?:encao)?\s*regulagem impl/ },
+    { id: 'checklist', nome: 'Checklist excedido (963)', min: 5, codigo: '963', re: /^check\s*list\b/ },
+    { id: 'comprimindoAr', nome: 'Comprimindo ar (965)', min: 10, codigo: '965', re: /^comprimindo ar\b/ },
+    { id: 'higienePessoal', nome: 'Higiene pessoal (987)', min: 10, codigo: '987', re: /^higiene pessoal\b/ },
+    { id: 'embDesembEquip', nome: 'Embarque / desembarque de equipamento (991)', min: 15, codigo: '991', re: /^emb(?:arque)?\s*desemb(?:arque)? equip/ },
+    { id: 'afericao', nome: 'Aferição excedida (977)', min: 10, codigo: '977', re: /^afericao\b/ },
+    { id: 'calibracao', nome: 'Calibração excedida (997)', min: 10, codigo: '997', re: /^calibracao\b/ },
+    { id: 'trocaFacas', nome: 'Troca de facas excedida (colhedora)', min: 20, codigo: '3520', codigos: ['3520', '962'], re: /^troca (?:de )?facas/ },
+    { id: 'lavagemEquipamento', nome: 'Lavagem / limpeza de equipamento', min: 45, codigo: '3500', codigos: ['3500', '929'], re: /^(?:lavagem|limpeza)(?: de equipamento)?/ },
+    { id: 'trocaJulietaEngate', nome: 'Troca de julieta / engate de implemento', min: 15, codigo: '978', re: /^(?:trocando julieta|troca de julieta|eng(?:ate)?\s*deseng(?:ate)?(?:\s+(?:de\s+)?)?impl|desengate de implemento)/ },
+    { id: 'filaBalancaPatio', nome: 'Fila de balança / descarga indústria', min: 25, codigo: '268', re: /^(?:fila balanca|balanca entrada|balanca saida|aguard\w* desc\w* (?:na )?industria|apos descarregar cana na mesa)/ },
+    { id: 'lubrifImplementoComboio', nome: 'Lubrificação implemento — comboio (702)', min: 40, codigo: '702', re: /^lubrificacao implemento\b/ },
+    { id: 'lubrifColhedoraComboio', nome: 'Lubrificação colhedora — comboio (703)', min: 35, codigo: '703', re: /^lubrificacao colhedora\b/ },
+    { id: 'lubrifTratorTransbordoComboio', nome: 'Lubrificação trator/transbordo — comboio (704)', min: 25, codigo: '704', re: /^lubrificacao trator transbordo\b/ },
+    { id: 'trocaOleoSimplesComboio', nome: 'Troca de óleo simples — comboio (705)', min: 60, codigo: '705', re: /^troca (?:de )?oleo simples\b/ },
+    { id: 'trocaOleoCompletaComboio', nome: 'Troca de óleo completa — comboio (706)', min: 85, codigo: '706', re: /^troca (?:de )?oleo completa\b/ },
+    { id: 'agEquipOperacao', nome: 'Aguardando equipamento em operação (710)', min: 5, codigo: '710', re: /^ag(?:uardando|uard)? equip(?:amento)? em operacao\b/ },
+    { id: 'repDescarteMateriais', nome: 'Reposição e descarte de materiais (709)', min: 10, codigo: '709', re: /^rep(?:osicao)? e descarte materiais\b/ },
+    { id: 'abastVinhacaBase', nome: 'Abastecimento vinhaça base (800)', min: 40, codigo: '800', re: /^abast(?:ecimento)? vinhaca base\b/ },
+    { id: 'abastLubrifExcedido', nome: 'Abastecimento / lubrificação excedido', min: 20, codigos: ['901', '906', '981', '701'], re: /^(?:abast(?:ecimento)?(?:\s+(?:de\s+)?(?:insumo|produto|combustivel|diesel|lubrificacao))?|lubrificacao\b)/ }
   ];
+
+  function codigoOperacao(e) {
+    if (!e || typeof e !== 'object') return '';
+    var cod = String(e.cdOperacao == null ? '' : e.cdOperacao).trim();
+    if (cod) return cod;
+    var operacao = e.operacao != null && String(e.operacao).trim() !== '' ? e.operacao : e.descOperacao;
+    var m = /^\s*(\d+)\s*[-–]/.exec(String(operacao || ''));
+    return m ? m[1] : '';
+  }
+
+  /* Classifica o perfil operacional do equipamento para aplicação das tabelas oficiais de tempo:
+     - FLOW Apoio (TEMPOS): 'comboio', 'oficina', 'quadriciclo', 'apoio_flow'
+     - COA (PLANILHA ATUAÇÃO): 'colhedora', 'transbordo', 'linha_amarela', 'tpl'
+     - Caminhões Canavieiros: 'caminhao_canavieiro'
+     - '': veículos leves ou sem perfil específico. */
+  function perfilOperacional(e) {
+    if (!e || typeof e !== 'object') return '';
+    var grupo = norm([e.grupoEquipamento, e.descGrupoEquipamento].filter(Boolean).join(' ')).replace(/[^a-z0-9]+/g, ' ').trim();
+    var tipo = norm([e.tipo, e.tipoCompleto, e.nome].filter(Boolean).join(' ')).replace(/[^a-z0-9]+/g, ' ').trim();
+    var txt = (grupo + ' ' + tipo).trim();
+    if (!txt) return '';
+
+    // Veículos leves não entram em TPL nem em Caminhão Apoio FLOW
+    if (/\b(?:veiculos?\s+leves?|camionet\w*|caminhonet\w*|carro|automove\w*|viatura|ambulancia|oroche|oroich|strada|hilux|saveiro|montana|toro|fiorino)\b/.test(grupo)) {
+      return '';
+    }
+    // Perfis específicos do Controle FLOW (precedem "trator" porque SGPA às vezes cadastra bombeiro/apoio como TRATOR DE PNEU LEVE)
+    if (/\b(?:comboio|melosa)\b/.test(txt)) return 'comboio';
+    if (/\b(?:oficina(?:\s+volante)?|socorro\s+mecan\w*)\b/.test(txt)) return 'oficina';
+    if (/\bquadriciclo\b/.test(txt)) return 'quadriciclo';
+    if (/\b(?:bombeir\w*|pipa|munck|cacamb\w*|prancha|guindaste|vinhac\w*|muda|adubo|insumo|basculante\s+apoio|apoio|irrigac\w*|torta|calcario|tanque)\b/.test(grupo) ||
+        (/\b(?:caminh(?:ao|oes)|truck)\b/.test(txt) && /\b(?:bombeir\w*|pipa|munck|cacamb\w*|prancha|guindaste|vinhac\w*|muda|adubo|insumo|basculante\s+apoio|apoio|irrigac\w*|torta|calcario|tanque)\b/.test(txt))) {
+      return 'apoio_flow';
+    }
+    // Perfis COA
+    if (/\b(?:linha\s+amarela|pa\s+carregadeira|carregadeira|retroescavadeira|motoniveladora|patrola|escavadeira|trator\s*(?:de\s*)?esteira|rolo\s+compactador)\b/.test(txt)) {
+      return 'linha_amarela';
+    }
+    if (/\b(?:colhedor\w*|colheitadeir\w*)\b/.test(txt)) return 'colhedora';
+    if (/\btransbord\w*\b/.test(txt)) return 'transbordo';
+    if (/\b(?:trator\w*|plantad\w*|pulveriz\w*|uniport|autopropelido|tpl|mag\s*100|tratos|preparo)\b/.test(txt)) return 'tpl';
+    if (ehCaminhaoCanavieiro(e)) return 'caminhao_canavieiro';
+    return '';
+  }
+
   /* Verifica se o equipamento está dentro da Usina (Fundo/Fazenda 25).
      Quando há código numérico de fazenda/fundo explícito, 25 = Usina e qualquer outro código = fora da usina. */
   function dentroDaUsinaFundo25(e) {
@@ -319,13 +380,12 @@
     var operacao = e.operacao;
     if (operacao == null || String(operacao).trim() === '') operacao = e.descOperacao;
     var bruto = operacao == null ? '' : String(operacao);
-    var cod = String(e.cdOperacao == null ? '' : e.cdOperacao).trim();
-    var m = /^\s*(\d+)\s*-/.exec(bruto);
-    if (!cod && m) cod = m[1];
-    var t = norm(bruto).replace(/^\d+\s*-\s*/, '').replace(/[._\-\/]+/g, ' ').replace(/\s+/g, ' ').trim();
+    var cod = codigoOperacao(e);
+    var t = norm(bruto).replace(/^\d+\s*[-–]\s*/, '').replace(/[._\-\/]+/g, ' ').replace(/\s+/g, ' ').trim();
     for (var i = 0; i < PARADAS.length; i += 1) {
       var p = PARADAS[i];
-      if ((p.codigo && cod === p.codigo) || p.re.test(t)) {
+      var bateCodigo = (p.codigo && cod === p.codigo) || (Array.isArray(p.codigos) && cod && p.codigos.indexOf(cod) !== -1);
+      if (bateCodigo || p.re.test(t)) {
         // Aguardando sequência só alarma fora da usina (em outros fundos/fazendas); dentro da Usina (Fundo 25) não alarma.
         if (p.id === 'agSequencTrabalho' && dentroDaUsinaFundo25(e)) return null;
         return p;
@@ -333,10 +393,155 @@
     }
     return null;
   }
-  function limiteParada(cfg, p) {
+
+  function limiteParadaPorPerfil(p, e) {
+    if (!p || !e || typeof e !== 'object') return null;
+    var perfil = perfilOperacional(e);
+    if (!perfil) return null;
+    var cod = codigoOperacao(e);
+    var opTxt = norm([e.operacao, e.descOperacao, e.grupoEquipamento, e.frente].filter(Boolean).join(' '));
+
+    if (perfil === 'comboio') {
+      if (cod === '701' || cod === '707' || cod === '708' || cod === '709' || cod === '909') return 0;
+      if (p.id === 'repDescarteMateriais' || p.id === 'abastLubrifExcedido') return 0;
+      var mapComboio = {
+        lubrifImplementoComboio: 40,
+        lubrifColhedoraComboio: 35,
+        lubrifTratorTransbordoComboio: 25,
+        trocaOleoSimplesComboio: 60,
+        trocaOleoCompletaComboio: 85,
+        agEquipOperacao: 5,
+        trocaDeTurno: 5
+      };
+      return Object.prototype.hasOwnProperty.call(mapComboio, p.id) ? mapComboio[p.id] : null;
+    }
+
+    if (perfil === 'oficina') {
+      if (p.id === 'agEquipOperacao' || p.id === 'aguardLiberarTrafego' || p.id === 'emManutencao') return 0;
+      var mapOficina = {
+        repDescarteMateriais: 10,
+        trocaDeTurno: 5,
+        comprimindoAr: 10,
+        higienePessoal: 10
+      };
+      return Object.prototype.hasOwnProperty.call(mapOficina, p.id) ? mapOficina[p.id] : null;
+    }
+
+    if (perfil === 'quadriciclo') {
+      if (cod === '981' || p.id === 'abastLubrifExcedido') return 10;
+      if (cod === '933' || p.id === 'aguardInsumo') return 10;
+      if (p.id === 'trocaDeTurno') return 5;
+      return null;
+    }
+
+    if (perfil === 'apoio_flow') {
+      if (p.id === 'abastLubrifExcedido') {
+        if (cod === '906' || /\blubrific/.test(opTxt)) return 30;
+        if (cod === '901' || /\babastec/.test(opTxt)) return 10;
+      }
+      var mapApoioFlow = {
+        lavagemEquipamento: 40,
+        manCorOperador: 10,
+        aguardComboio: 5,
+        trocaDeTurno: 5,
+        equipamentoEncalhado: 5,
+        checklist: 5,
+        comprimindoAr: 10,
+        aguardLiberarTrafego: 5,
+        higienePessoal: 10,
+        trocaJulietaEngate: 10,
+        embDesembEquip: 15,
+        agSequencTrabalho: 5,
+        abastVinhacaBase: 40
+      };
+      return Object.prototype.hasOwnProperty.call(mapApoioFlow, p.id) ? mapApoioFlow[p.id] : null;
+    }
+
+    if (perfil === 'colhedora' || perfil === 'transbordo') {
+      if (p.id === 'calibracao') return perfil === 'transbordo' ? 20 : 10;
+      var mapColheita = {
+        checklist: 5,
+        manCorOperador: 10,
+        lavagemEquipamento: 30,
+        trocaFacas: 20,
+        filaUnica: 40,
+        higienePessoal: 10,
+        aguardandoColhedoraAlocada: 15,
+        trocaDeTurno: 5
+      };
+      return Object.prototype.hasOwnProperty.call(mapColheita, p.id) ? mapColheita[p.id] : null;
+    }
+
+    if (perfil === 'linha_amarela') {
+      var mapLA = {
+        checklist: 5,
+        manCorOperador: 10,
+        lavagemEquipamento: 30,
+        higienePessoal: 10,
+        trocaDeTurno: 5
+      };
+      return Object.prototype.hasOwnProperty.call(mapLA, p.id) ? mapLA[p.id] : null;
+    }
+
+    if (perfil === 'tpl') {
+      if (p.id === 'abastLubrifExcedido') {
+        if (cod === '906' || /\blubrific/.test(opTxt)) return 30;
+        if (cod === '901') return 15;
+        if (cod === '981' || /\binsumo|produto/.test(opTxt)) {
+          if (/\bherbicid/.test(opTxt)) return 20;
+          if (/\bvinhac/.test(opTxt)) return 16;
+          return 10;
+        }
+        return 15;
+      }
+      if (p.id === 'aguardMuda' && /\bplantad/.test(norm([e.tipo, e.tipoCompleto, e.nome].filter(Boolean).join(' ')))) {
+        return 30;
+      }
+      var mapTpl = {
+        checklist: 5,
+        manCorOperador: 10,
+        manutRegulagemImplem: 10,
+        trocaDeTurno: 5,
+        comprimindoAr: 5,
+        trocaJulietaEngate: 10,
+        lavagemEquipamento: 30,
+        afericao: 10,
+        higienePessoal: 10
+      };
+      return Object.prototype.hasOwnProperty.call(mapTpl, p.id) ? mapTpl[p.id] : null;
+    }
+
+    if (perfil === 'caminhao_canavieiro') {
+      var mapCan = {
+        checklist: 5,
+        manCorOperador: 10,
+        lavagemEquipamento: 30,
+        higienePessoal: 10,
+        trocaDeTurno: 5
+      };
+      return Object.prototype.hasOwnProperty.call(mapCan, p.id) ? mapCan[p.id] : null;
+    }
+
+    return null;
+  }
+
+  function limiteParada(cfg, p, e) {
     var mapa = cfg && cfg.paradasLimites && typeof cfg.paradasLimites === 'object' ? cfg.paradasLimites : {};
-    var v = Object.prototype.hasOwnProperty.call(mapa, p.id) ? Number(mapa[p.id]) : p.min;
-    return Number.isFinite(v) && v >= 0 ? v : p.min;
+    if (Object.prototype.hasOwnProperty.call(mapa, p.id)) {
+      var v = Number(mapa[p.id]);
+      return Number.isFinite(v) && v >= 0 ? v : p.min;
+    }
+    var porPerfil = limiteParadaPorPerfil(p, e);
+    if (porPerfil !== null) return porPerfil;
+    return p.min;
+  }
+
+  function limiteSemApontamento(cfg, e) {
+    var base = Math.max(1, Number(cfg && cfg.minutosSemApontamento) || 5);
+    var perfil = perfilOperacional(e);
+    if (perfil === 'apoio_flow') return Math.min(base, 3);
+    if (perfil === 'tpl') return Math.min(base, 1);
+    return base;
   }
   /* "Frente 1=João; Frente 2=Pedro" → nome do líder da frente. */
   function liderFrente(cfg, frente) {
@@ -359,7 +564,8 @@
     if (operacao == null || String(operacao).trim() === '') operacao = e.descOperacao;
     return /\b(?:refeicao|almoco|jantar)/.test(norm(operacao).replace(/[_-]+/g, ' '));
   }
-  /* Limite em minutos: equipamento prevalece sobre grupo; 0 = não controlado. */
+  /* Limite em minutos: equipamento prevalece sobre grupo; 0 = não controlado.
+     Quando não há grupos configurados manualmente, aplica os tempos oficiais das tabelas FLOW e COA. */
   function mapaEquipamentos(texto) {
     var out = {};
     String(texto || '').split(/[\n,;]+/).forEach(function (parte) {
@@ -379,11 +585,26 @@
       if (Object.prototype.hasOwnProperty.call(eq, semZeros)) return eq[semZeros];
     }
     var grupos = isObject(cfg.refeicaoGrupos) ? cfg.refeicaoGrupos : {};
+    var temGruposManuais = Object.keys(grupos).length > 0;
     var locais = [e.grupoEquipamento, e.frente].filter(function (v) { return v != null && String(v).trim() !== ''; }).map(norm);
     for (var l = 0; l < locais.length; l += 1) {
       for (var g in grupos) {
         if (Object.prototype.hasOwnProperty.call(grupos, g) && norm(g) === locais[l]) return Math.max(0, Number(grupos[g]) || 0);
       }
+    }
+    if (temGruposManuais) return 0;
+
+    // Padrão operacional (tabelas FLOW Apoio e COA):
+    var numLimpo = String(e.numero || e.id || '').replace(/^0+(?=\d)/, '');
+    if (numLimpo === '32268' || numLimpo === '32270') return 33; // Vinhaça Localizada (líder Deusdete)
+    var perfil = perfilOperacional(e);
+    if (perfil === 'comboio') return 30;
+    if (perfil === 'oficina') return 0;
+    if (perfil === 'apoio_flow' || perfil === 'quadriciclo' || perfil === 'linha_amarela') return 60;
+    if (perfil === 'colhedora' || perfil === 'transbordo' || perfil === 'caminhao_canavieiro') return 33;
+    if (perfil === 'tpl') {
+      var ctxTpl = norm([e.grupoEquipamento, e.frente, e.operacao, e.descOperacao].filter(Boolean).join(' '));
+      return /\bsoja\b/.test(ctxTpl) ? 30 : 60;
     }
     return 0;
   }
@@ -3013,7 +3234,10 @@
     PRESETS_OFICIAIS: PRESETS_OFICIAIS,
     paradaImprodutiva: paradaImprodutiva,
     dentroDaUsinaFundo25: dentroDaUsinaFundo25,
+    codigoOperacao: codigoOperacao,
+    perfilOperacional: perfilOperacional,
     limiteParada: limiteParada,
+    limiteSemApontamento: limiteSemApontamento,
     liderFrente: liderFrente,
     aplicarGlossario: aplicarGlossario,
     GLOSSARIO_PADRAO: GLOSSARIO_PADRAO,
