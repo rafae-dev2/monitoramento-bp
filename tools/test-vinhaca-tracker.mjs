@@ -251,17 +251,20 @@ test('motorista (formatarNomeMotorista) e baias organizadas da Usina (Chuva 902 
   assert.equal(byNum['4614'].operador, '');
 });
 
-test('simulador 3D cobre todas as 11 fases (incl. Oficina 986, Lavador 929 e Alerta Manut. Fora da Usina) + motoristas em toda a frota', () => {
+test('simulador 3D cobre todas as 12 fases (incl. Oficina 986, Lavador 929, Cidade Oficina Externa 948 e Alerta Manut. Fora da Usina) + motoristas em toda a frota', () => {
   const sim = trackerMod.criarSimulador();
   const inicial = sim.obterEstado();
-  assert.equal(inicial.ativos.length, 13);
+  assert.equal(inicial.ativos.length, 14);
   assert.deepEqual(inicial.tratores.map((t) => t.numero).sort(), ['32268', '32270', '32271']);
-  assert.equal(inicial.tratores.every((t) => Boolean(t.operador)), true);
+  assert.equal(inicial.tratores.every((t) => Boolean(t.operador) && !/\bT8\b/.test(t.nome)), true);
   assert.equal(inicial.ativos.every((c) => Boolean(c.operador)), true);
   const fasesIniciais = new Set(inicial.ativos.map((c) => c.fase));
-  assert.equal(fasesIniciais.size, 11, 'deve demonstrar todas as 11 fases simultaneamente');
+  assert.equal(fasesIniciais.size, 12, 'deve demonstrar todas as 12 fases simultaneamente');
   const usinaCats = new Set(inicial.ativos.filter((c) => c.fase === 'na_usina').map((c) => c.apontamentoParada.categoriaUsina));
   assert.deepEqual([...usinaCats].sort(), ['ag_sequencia', 'chuva']);
+  assert.equal(inicial.ativos.find((c) => c.numero === '4607').fase, 'oficina_externa');
+  assert.equal(inicial.ativos.find((c) => c.numero === '4607').emOficinaExterna, true);
+  assert.equal(inicial.ativos.find((c) => c.numero === '4607').alertaManutencaoForaUsina, false);
   assert.equal(inicial.ativos.find((c) => c.numero === '4608').offline, true);
   assert.equal(inicial.ativos.find((c) => c.numero === '4612').fase, 'oficina_usina');
   assert.equal(inicial.ativos.find((c) => c.numero === '4613').fase, 'lavagem');
@@ -461,5 +464,46 @@ test('Lavagem (929) entra no Lavador + registra histórico; Manutenção na Usin
   assert.equal(res.historicoLavador.length, 1);
   assert.equal(res.historicoLavador[0].numero, '4613');
 });
+
+test('Manutenção Oficina de Terceiro (948) roteia automaticamente para Cidade · Oficina Externa (caminhões e tratores, online ou offline) sem confundir com alerta na roça', () => {
+  const tracker = trackerMod.criarTracker({ persistir: false });
+  const t = 1_765_080_000_000;
+
+  const cam948Online = {
+    id: 'VN-4607', numero: '4607', grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
+    cdFazenda: '0', operacao: '948 - Manut. Oficina Terceiro - HR', velocidade: 0, motor: false, atraso: 15,
+    lat: -21.682, lon: -51.072, descFuncionario: '31009001 - ANDERSON OLIVEIRA',
+  };
+  const camTercOffline = {
+    id: 'VN-4621', numero: '4621', grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
+    cdFazenda: '25', operacao: 'Manutenção Oficina de Terceiro', velocidade: 0, motor: false, atraso: 7200,
+    descFuncionario: '31009998 - PÁTIO OFICINA',
+  };
+  const trator948 = {
+    id: 'TR-32270', numero: '32270', tipo: 'TRATOR DE PNEU',
+    cdFazenda: '0', operacao: '948 - Manut. Oficina Terceiro - HR', velocidade: 0, motor: false, atraso: 1200,
+    lat: -21.681, lon: -51.071, descFuncionario: '31009002 - EDSON PEREIRA',
+  };
+
+  const res = tracker.processarFrota([cam948Online, camTercOffline, trator948], t);
+  const byNum = Object.fromEntries(res.ativos.map((c) => [c.numero, c]));
+
+  assert.equal(byNum['4607'].fase, 'oficina_externa');
+  assert.equal(byNum['4607'].emOficinaExterna, true);
+  assert.equal(byNum['4607'].alertaManutencaoForaUsina, false);
+  assert.ok(byNum['4607'].localAtual.includes('Cidade'));
+
+  assert.equal(byNum['4621'].fase, 'oficina_externa');
+  assert.equal(byNum['4621'].offline, true);
+  assert.equal(byNum['4621'].emOficinaExterna, true);
+  assert.equal(byNum['4621'].alertaManutencaoForaUsina, false);
+
+  const rTr = trackerMod.resumirTrator(trator948, t);
+  assert.equal(rTr.nome, 'Trator 32270');
+  assert.equal(rTr.emOficinaExterna, true);
+  assert.equal(rTr.alertaManutencaoForaUsina, false);
+  assert.ok(rTr.local.includes('Cidade'));
+});
+
 
 

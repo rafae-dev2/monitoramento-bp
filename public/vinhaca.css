@@ -163,6 +163,13 @@
 .vh-kpi-val.azul { color: #38bdf8; }
 .vh-kpi-val.chuva { color: #93c5fd; }
 .vh-kpi-val.vermelho { color: #fca5a5; }
+.vh-kpi-val.roxo { color: #d8b4fe; }
+
+.vh-kpi.kpi-cidade {
+  background: linear-gradient(135deg, rgba(88, 28, 135, 0.72), rgba(20, 18, 42, 0.94));
+  border-color: rgba(192, 132, 252, 0.75);
+  box-shadow: 0 0 18px rgba(168, 85, 247, 0.28);
+}
 
 .vh-kpi.kpi-alerta-manut {
   background: linear-gradient(135deg, rgba(127, 29, 29, 0.92), rgba(30, 15, 22, 0.95));
@@ -180,6 +187,10 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.vh-body > * {
+  flex-shrink: 0;
 }
 
 .vh-filter-pill {
@@ -397,6 +408,18 @@
   animation: vhRainFall 0.65s linear infinite;
 }
 
+.vh-rain-layer.fast {
+  background-image:
+    repeating-linear-gradient(
+      104deg,
+      transparent 0 24px,
+      rgba(191, 219, 254, 0.2) 24px 25.2px,
+      transparent 25.2px 52px
+    );
+  background-size: 210px 210px;
+  animation-duration: 0.42s;
+}
+
 .vh-usina-panel.chovendo .vh-rain-layer {
   display: block;
 }
@@ -404,6 +427,24 @@
 @keyframes vhRainFall {
   from { background-position: 0 0; }
   to { background-position: -32px 160px; }
+}
+
+.vh-furnace-glow {
+  position: absolute;
+  bottom: 34px;
+  left: 36%;
+  width: 72px;
+  height: 40px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(251, 146, 60, 0.42) 0%, rgba(245, 158, 11, 0.14) 52%, transparent 75%);
+  z-index: 1;
+  pointer-events: none;
+  animation: vhFurnaceBreath 2.6s ease-in-out infinite alternate;
+}
+
+@keyframes vhFurnaceBreath {
+  from { opacity: 0.45; transform: scale(0.92); }
+  to { opacity: 0.95; transform: scale(1.18); }
 }
 
 .vh-usina-grid {
@@ -1035,6 +1076,164 @@
   animation: vhMaintPulseBorder 1.3s ease-in-out infinite;
 }
 
+.vh-usina-chip.cidade.ativo {
+  background: rgba(147, 51, 234, 0.26);
+  border-color: rgba(192, 132, 252, 0.72);
+  color: #f3e8ff;
+}
+
+/* ==================== PAINEL DINÂMICO: CIDADE — OFICINA EXTERNA / TERCEIROS (948) ==================== */
+.vh-cidade-panel {
+  position: relative;
+  border-radius: 18px;
+  border: 1.5px solid rgba(192, 132, 252, 0.62);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+  background:
+    radial-gradient(45% 65% at 22% 45%, rgba(168, 85, 247, 0.18) 0%, transparent 72%),
+    radial-gradient(45% 60% at 78% 35%, rgba(245, 158, 11, 0.12) 0%, transparent 72%),
+    linear-gradient(180deg, #121126 0%, #181a33 58%, #1d2136 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 0 28px rgba(147, 51, 234, 0.22), 0 16px 36px rgba(0, 0, 0, 0.52);
+  animation: vhCityReveal 0.45s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.vh-cidade-panel.hide {
+  display: none !important;
+}
+
+@keyframes vhCityReveal {
+  from { opacity: 0; transform: translateY(-10px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.vh-zone-badge.cidade {
+  background: rgba(147, 51, 234, 0.32);
+  color: #f3e8ff;
+  border-color: rgba(192, 132, 252, 0.8);
+}
+
+.vh-cidade-grid {
+  display: grid;
+  grid-template-columns: minmax(320px, 440px) 1fr;
+  gap: 14px;
+  align-items: stretch;
+}
+
+.vh-cidade-scene {
+  position: relative;
+  min-height: 256px;
+  border-radius: 15px;
+  background:
+    radial-gradient(60% 55% at 50% 60%, rgba(251, 191, 36, 0.14) 0%, transparent 72%),
+    linear-gradient(180deg, rgba(11, 16, 36, 0.72) 0%, rgba(22, 25, 44, 0.94) 100%);
+  border: 1px solid rgba(192, 132, 252, 0.32);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  overflow: hidden;
+}
+
+.vh-cidade-img {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 410px;
+  height: 250px;
+  object-fit: contain;
+  filter: drop-shadow(0 12px 22px rgba(0, 0, 0, 0.78));
+  pointer-events: none;
+}
+
+/* Halos pulsantes dos postes de iluminação da cidade */
+.vh-city-lamp {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(254, 240, 138, 0.65) 0%, rgba(251, 191, 36, 0.18) 52%, transparent 75%);
+  z-index: 4;
+  pointer-events: none;
+  animation: vhCityLampGlow 2.2s ease-in-out infinite alternate;
+}
+
+.vh-city-lamp.l1 { top: 44%; left: 20%; animation-delay: 0s; }
+.vh-city-lamp.l2 { top: 68%; left: 48%; animation-delay: 0.7s; }
+.vh-city-lamp.l3 { top: 46%; right: 20%; animation-delay: 1.3s; }
+
+@keyframes vhCityLampGlow {
+  from { opacity: 0.4; transform: scale(0.85); }
+  to { opacity: 0.95; transform: scale(1.22); }
+}
+
+.vh-cidade-truck-slot {
+  position: absolute;
+  left: 25%;
+  right: 25%;
+  bottom: 33%;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: pointer;
+}
+
+.vh-cidade-truck-slot .vh-truck-img-raw {
+  width: 162px;
+  height: auto;
+  filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.88));
+}
+
+.vh-cidade-beacon {
+  position: absolute;
+  top: 32%;
+  left: 44%;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fef08a 0%, #a855f7 52%, transparent 75%);
+  z-index: 7;
+  pointer-events: none;
+  animation: vhBeacon 0.75s ease-in-out infinite alternate;
+}
+
+.vh-cidade-spark-fx {
+  position: absolute;
+  left: 44%;
+  bottom: 34%;
+  width: 64px;
+  height: 48px;
+  z-index: 7;
+  pointer-events: none;
+}
+
+.vh-cidade-yard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.vh-cidade-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.vh-usina-truck-card.cidade-card {
+  border-color: rgba(192, 132, 252, 0.68);
+  background: rgba(30, 17, 50, 0.86);
+}
+
+.vh-usina-truck-card.cidade-card .vh-apont-badge {
+  background: rgba(147, 51, 234, 0.34);
+  border: 1px solid rgba(192, 132, 252, 0.68);
+  color: #f3e8ff;
+}
+
 /* ==================== PALCO 3D CIRCUITO PRODUTIVO (BASE 14 ↔ RODOVIA ↔ ROÇA / T8) ==================== */
 .vh-world {
   position: relative;
@@ -1255,6 +1454,22 @@
   transform-origin: center;
 }
 
+/* Vapor quente subindo do tanque de fibra durante o carregamento na Base 14 */
+.vh-tank-vapor {
+  position: absolute;
+  bottom: 72px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(254, 243, 199, 0.52) 0%, rgba(254, 243, 199, 0) 74%);
+  z-index: 6;
+  pointer-events: none;
+  animation: vhSteamRise 2.1s ease-out infinite;
+}
+
+.vh-tank-vapor.v1 { left: 46%; animation-delay: 0s; }
+.vh-tank-vapor.v2 { left: 60%; animation-delay: 0.85s; }
+
 @keyframes vhSplash {
   from { opacity: 0.45; transform: scale(0.85); }
   to { opacity: 1; transform: scale(1.22); }
@@ -1359,6 +1574,41 @@
   min-height: 292px;
 }
 
+/* Silhueta de canavial em movimento parallax ao fundo da rodovia rural */
+.vh-cane-horizon {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 58px;
+  height: 46px;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.55;
+  background-image:
+    repeating-linear-gradient(
+      94deg,
+      rgba(22, 101, 52, 0.58) 0 4px,
+      rgba(34, 197, 94, 0.16) 4px 9px,
+      transparent 9px 18px
+    );
+  mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.9) 100%);
+  animation: vhCaneScrollLeft 4.8s linear infinite;
+}
+
+.vh-lane.volta .vh-cane-horizon {
+  animation: vhCaneScrollRight 4.8s linear infinite;
+}
+
+@keyframes vhCaneScrollLeft {
+  from { background-position: 0 0; }
+  to { background-position: -144px 0; }
+}
+
+@keyframes vhCaneScrollRight {
+  from { background-position: 0 0; }
+  to { background-position: 144px 0; }
+}
+
 .vh-lane-label {
   position: absolute;
   top: 8px;
@@ -1402,12 +1652,12 @@
   right: -64px;
   height: 4px;
   background: repeating-linear-gradient(90deg, rgba(250, 204, 21, 0.78) 0 30px, transparent 30px 60px);
-  animation: vhRoadRight 1.2s linear infinite;
+  animation: vhRoadRight 1.1s linear infinite;
 }
 
 .vh-lane.volta .vh-dashes {
   background: repeating-linear-gradient(90deg, rgba(125, 211, 252, 0.72) 0 30px, transparent 30px 60px);
-  animation: vhRoadLeft 1.2s linear infinite;
+  animation: vhRoadLeft 1.1s linear infinite;
 }
 
 @keyframes vhRoadRight {
@@ -1420,7 +1670,7 @@
   to { transform: translateX(-60px); }
 }
 
-/* ==================== CAMINHÃO SCANIA BRANCO 9 EIXOS (SEM FUNDO!) ==================== */
+/* ==================== CAMINHÃO SCANIA BRANCO 9 EIXOS (TANQUES DE FIBRA REAIS) ==================== */
 .vh-truck-actor {
   position: absolute;
   bottom: 12px;
@@ -1462,6 +1712,7 @@
 .vh-hud-bubble.fase-posto_combustivel { border-color: #fbbf24; }
 .vh-hud-bubble.fase-lavagem { border-color: #22d3ee; }
 .vh-hud-bubble.fase-oficina_usina { border-color: #f87171; }
+.vh-hud-bubble.fase-oficina_externa { border-color: #c084fc; }
 .vh-hud-bubble.fase-na_usina { border-color: #60a5fa; }
 .vh-hud-bubble.manut-alerta {
   border-color: #f87171;
@@ -1514,6 +1765,7 @@
 .vh-tag.trator { background: rgba(59, 130, 246, 0.26); color: #bfdbfe; }
 .vh-tag.posto { background: rgba(234, 179, 8, 0.24); color: #fef08a; }
 .vh-tag.oficina { background: rgba(239, 68, 68, 0.28); color: #fecaca; }
+.vh-tag.cidade { background: rgba(147, 51, 234, 0.3); color: #f3e8ff; }
 .vh-tag.lavagem { background: rgba(6, 182, 212, 0.28); color: #cffafe; }
 .vh-tag.manut-alerta {
   background: rgba(220, 38, 38, 0.36);
@@ -1523,7 +1775,7 @@
 
 .vh-truck-sprite-wrap {
   position: relative;
-  width: 204px;
+  width: 210px;
   height: 82px;
   display: flex;
   align-items: flex-end;
@@ -1534,18 +1786,18 @@
   content: '';
   position: absolute;
   bottom: 2px;
-  left: 10%;
-  right: 10%;
+  left: 8%;
+  right: 8%;
   height: 10px;
   border-radius: 50%;
-  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0) 74%);
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 0) 74%);
   z-index: 1;
 }
 
 .vh-truck-img-raw {
   position: relative;
   z-index: 3;
-  width: 196px;
+  width: 204px;
   height: auto;
   max-height: 82px;
   object-fit: contain;
@@ -1556,7 +1808,7 @@
 .vh-truck-actor.dir-volta .vh-truck-img-raw { transform: scaleX(-1); }
 
 .vh-truck-actor.movendo .vh-truck-img-raw {
-  animation: vhTruckRide 0.38s ease-in-out infinite alternate;
+  animation: vhTruckRide 0.36s ease-in-out infinite alternate;
 }
 
 @keyframes vhTruckRide {
@@ -1567,47 +1819,96 @@
 .vh-headlight {
   position: absolute;
   bottom: 16px;
-  width: 58px;
-  height: 22px;
+  width: 64px;
+  height: 24px;
   z-index: 2;
   pointer-events: none;
-  opacity: 0.72;
+  opacity: 0.78;
 }
 
 .vh-truck-actor.dir-ida .vh-headlight {
-  right: -40px;
-  background: linear-gradient(90deg, rgba(254, 249, 195, 0.65) 0%, rgba(254, 249, 195, 0) 100%);
+  right: -46px;
+  background: linear-gradient(90deg, rgba(254, 249, 195, 0.7) 0%, rgba(254, 249, 195, 0) 100%);
   clip-path: polygon(0 38%, 100% 0, 100% 100%, 0 68%);
 }
 
 .vh-truck-actor.dir-volta .vh-headlight {
-  left: -40px;
-  background: linear-gradient(270deg, rgba(254, 249, 195, 0.65) 0%, rgba(254, 249, 195, 0) 100%);
+  left: -46px;
+  background: linear-gradient(270deg, rgba(254, 249, 195, 0.7) 0%, rgba(254, 249, 195, 0) 100%);
   clip-path: polygon(100% 38%, 0 0, 0 100%, 100% 68%);
+}
+
+/* Lanterna traseira vermelha em movimento */
+.vh-taillight {
+  position: absolute;
+  bottom: 18px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fecaca 0%, #ef4444 48%, transparent 76%);
+  z-index: 4;
+  pointer-events: none;
+  animation: vhBeacon 0.9s ease-in-out infinite alternate;
+}
+
+.vh-truck-actor.dir-ida .vh-taillight { left: -2px; }
+.vh-truck-actor.dir-volta .vh-taillight { right: -2px; }
+
+/* Fumaça leve do escapamento diesel do Scania em movimento */
+.vh-exhaust {
+  position: absolute;
+  top: 6px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(203, 213, 225, 0.42) 0%, transparent 72%);
+  z-index: 2;
+  pointer-events: none;
+  animation: vhExhaustPuff 1.05s ease-out infinite;
+}
+
+.vh-truck-actor.dir-ida .vh-exhaust { right: 44px; }
+.vh-truck-actor.dir-volta .vh-exhaust { left: 44px; animation-name: vhExhaustPuffRight; }
+
+@keyframes vhExhaustPuff {
+  0% { opacity: 0.6; transform: translate(0, 0) scale(0.6); }
+  100% { opacity: 0; transform: translate(-22px, -16px) scale(1.8); }
+}
+
+@keyframes vhExhaustPuffRight {
+  0% { opacity: 0.6; transform: translate(0, 0) scale(0.6); }
+  100% { opacity: 0; transform: translate(22px, -16px) scale(1.8); }
 }
 
 .vh-dust {
   position: absolute;
   bottom: 8px;
-  width: 26px;
-  height: 12px;
+  width: 28px;
+  height: 13px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(203, 213, 225, 0.35) 0%, transparent 70%);
+  background: radial-gradient(circle, rgba(214, 180, 140, 0.4) 0%, transparent 70%);
   z-index: 2;
   pointer-events: none;
-  animation: vhDustMove 0.6s linear infinite;
+  animation: vhDustMove 0.58s linear infinite;
 }
 
-.vh-truck-actor.dir-ida .vh-dust { left: -8px; }
-.vh-truck-actor.dir-volta .vh-dust { right: -8px; }
+.vh-dust.d2 {
+  width: 22px;
+  animation-delay: 0.28s;
+}
+
+.vh-truck-actor.dir-ida .vh-dust { left: -10px; }
+.vh-truck-actor.dir-ida .vh-dust.d2 { left: 24px; }
+.vh-truck-actor.dir-volta .vh-dust { right: -10px; }
+.vh-truck-actor.dir-volta .vh-dust.d2 { right: 24px; }
 
 @keyframes vhDustMove {
-  0% { opacity: 0.55; transform: scale(0.7); }
-  100% { opacity: 0; transform: scale(1.7); }
+  0% { opacity: 0.6; transform: scale(0.7); }
+  100% { opacity: 0; transform: scale(1.85); }
 }
 
 .vh-tank-meter {
-  width: 128px;
+  width: 132px;
   height: 5px;
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.88);
@@ -1619,11 +1920,18 @@
 
 .vh-tank-fill {
   height: 100%;
-  background: linear-gradient(90deg, #10b981, #eab308);
+  background: linear-gradient(90deg, #b45309, #f59e0b, #fbbf24, #d97706);
+  background-size: 200% 100%;
   transition: width 0.5s ease;
+  animation: vhLiquidShimmer 2.4s linear infinite;
 }
 
-/* ==================== COLUNA DIREITA: ROÇA & TRATOR AZUL T8 ==================== */
+@keyframes vhLiquidShimmer {
+  from { background-position: 200% 0; }
+  to { background-position: 0 0; }
+}
+
+/* ==================== COLUNA DIREITA: ROÇA & TRATORES ==================== */
 .vh-zone-roca {
   position: relative;
   overflow: hidden;
@@ -1703,7 +2011,7 @@
   position: relative;
   z-index: 3;
   width: 100%;
-  max-width: 162px;
+  max-width: 168px;
   height: auto;
   justify-self: center;
   filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.85));
@@ -1713,7 +2021,7 @@
   position: relative;
   z-index: 3;
   width: 100%;
-  max-width: 158px;
+  max-width: 168px;
   height: auto;
   justify-self: center;
   filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.85));
@@ -1747,15 +2055,29 @@
 
 .vh-beacon-glow {
   position: absolute;
-  top: 40px;
-  right: 32%;
+  bottom: 58px;
+  right: 34%;
   width: 14px;
   height: 14px;
   border-radius: 50%;
   background: radial-gradient(circle, #fef08a 0%, #f59e0b 55%, transparent 75%);
   z-index: 6;
   pointer-events: none;
-  animation: vhBeacon 0.9s ease-in-out infinite alternate;
+  animation: vhBeacon 0.8s ease-in-out infinite alternate;
+}
+
+/* Névoa de aplicação localizada sob os braços do TMA CVX-22500 */
+.vh-tma-spray {
+  position: absolute;
+  bottom: 6px;
+  right: 8%;
+  width: 72px;
+  height: 16px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(245, 158, 11, 0.42) 0%, rgba(16, 185, 129, 0.16) 58%, transparent 80%);
+  z-index: 4;
+  pointer-events: none;
+  animation: vhSplash 0.75s ease-in-out infinite alternate;
 }
 
 @keyframes vhBeacon {
@@ -1773,7 +2095,7 @@
 }
 
 .vh-standby-tractor img {
-  width: 235px;
+  width: 256px;
   max-width: 100%;
   height: auto;
   filter: drop-shadow(0 10px 16px rgba(0, 0, 0, 0.8));
@@ -1864,6 +2186,12 @@
   background: rgba(12, 27, 52, 0.9);
 }
 
+.vh-t8-pill.cidade {
+  border-color: rgba(192, 132, 252, 0.78);
+  background: rgba(46, 16, 78, 0.9);
+  color: #f3e8ff;
+}
+
 .vh-t8-pill.manut-alerta {
   border: 1.5px solid #f87171;
   background: rgba(52, 12, 18, 0.94);
@@ -1948,6 +2276,12 @@
   border-bottom-color: rgba(248, 113, 113, 0.32);
 }
 
+.vh-table tr.vh-row-cidade td {
+  background: rgba(88, 28, 135, 0.28);
+  color: #f3e8ff;
+  border-bottom-color: rgba(192, 132, 252, 0.3);
+}
+
 .vh-empty {
   padding: 18px 12px;
   text-align: center;
@@ -1961,6 +2295,8 @@
   .vh-kpi-val { font-size: 22px; }
   .vh-world { grid-template-columns: 390px minmax(520px, 1fr) 420px; }
   .vh-usina-grid { grid-template-columns: 350px 1fr; }
+  .vh-cidade-grid { grid-template-columns: 480px 1fr; }
+  .vh-cidade-img { height: 280px; max-width: 450px; }
   .vh-usina-img { height: 210px; }
   .vh-station-img,
   .vh-posto-img { height: 218px; max-width: 360px; }
@@ -1989,6 +2325,9 @@
 @media (max-width: 1180px) {
   .vh-usina-stations-grid {
     grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  }
+  .vh-cidade-grid {
+    grid-template-columns: 1fr;
   }
   .vh-world {
     grid-template-columns: 1fr;
@@ -2048,6 +2387,15 @@
   }
   .vh-usina-bay-grid {
     grid-template-columns: 1fr;
+  }
+  .vh-cidade-grid {
+    grid-template-columns: 1fr;
+  }
+  .vh-cidade-img {
+    height: 210px;
+  }
+  .vh-cidade-truck-slot .vh-truck-img-raw {
+    width: 134px;
   }
   .vh-lane {
     min-height: 240px;

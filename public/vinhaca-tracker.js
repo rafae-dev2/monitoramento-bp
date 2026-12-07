@@ -1,9 +1,10 @@
-/* Motor de rastreamento de ciclos de Caminhões da Vinhaça (Usina Fundo 25 · Posto 901/906 · Base Fundo 14 ↔ Roça / T8).
+/* Motor de rastreamento de ciclos de Caminhões da Vinhaça (Usina Fundo 25 · Posto 901/906 · Oficina 986 · Lavador 929 · Cidade Oficina Externa 948 · Base Fundo 14 ↔ Roça / Tratores).
  * Auditado para diferenciar com precisão:
- * - Usina (Fundo 25): Chuva (902), Ag. Sequência (964), Offline/Chave Geral desligada, Refeição, Manutenção
+ * - Usina (Fundo 25): Chuva (902), Ag. Sequência (964), Offline/Chave Geral desligada, Oficina (986/903/938), Lavador (929)
  * - Posto Usina: Abastecimento (901) e Lubrificação (906) com registro de passagem no turno
+ * - Cidade · Oficina Externa (948 - Manut. Oficina Terceiro): exibida automaticamente quando houver apontamento
  * - Rodovia (Ida/Volta): SOMENTE caminhões ONLINE em movimento real (nunca offline/parado por chuva)
- * - Roça: Parados por Chuva (902) / Offline na Roça, Aguarde Descarregamento (992) e Descarga Lado a Lado c/ T8 (32268, 32270, 32271). */
+ * - Roça: Parados por Chuva (902) / Manutenção fora da Usina / Offline na Roça, Aguarde Descarregamento (992) e Descarga Lado a Lado c/ Tratores (32268, 32270, 32271). */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
     module.exports = factory();
@@ -13,7 +14,7 @@
 }(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  var STORAGE_KEY = 'bp_vinhaca_ciclos_v5';
+  var STORAGE_KEY = 'bp_vinhaca_ciclos_v6';
   var LIMITE_CARREGAMENTO_MIN = 40; // Portal SGPA 862: APP_VINHACA_ABAST_40MIN (2400s)
   var LIMITE_POSTO_ABAST_MIN = 10;  // Tabela FLOW 901 - Abastecimento
   var LIMITE_POSTO_LUBRIF_MIN = 30; // Tabela FLOW 906 - Lubrificação
@@ -53,6 +54,7 @@
     POSTO_COMBUSTIVEL: 'posto_combustivel',
     LAVAGEM: 'lavagem',
     OFICINA_USINA: 'oficina_usina',
+    OFICINA_EXTERNA: 'oficina_externa',
     AGUARDANDO_CARREGAMENTO: 'aguardando_carregamento',
     CARREGANDO: 'carregando',
     IDA_CARREGADO: 'ida_carregado',
@@ -67,13 +69,14 @@
     posto_combustivel: { rotulo: 'Posto Combustível / Lubrif.', curto: 'Posto Usina', cor: '#f59e0b', icone: '⛽', ordem: 1 },
     lavagem: { rotulo: 'Lavador da Usina (929)', curto: 'Lavador', cor: '#06b6d4', icone: '🚿', ordem: 2 },
     oficina_usina: { rotulo: 'Oficina da Usina (Manutenção)', curto: 'Oficina Usina', cor: '#ef4444', icone: '🔧', ordem: 3 },
-    aguardando_carregamento: { rotulo: 'Ag. Carregamento', curto: 'Ag. Carreg.', cor: '#f59e0b', icone: '⏳', ordem: 4 },
-    carregando: { rotulo: 'Carregando Base 14', curto: 'Carregamento', cor: '#10b981', icone: '🧪', ordem: 5 },
-    ida_carregado: { rotulo: 'Ida Carregado', curto: 'Ida Carreg.', cor: '#22c55e', icone: '🚛', ordem: 6 },
-    parado_roca: { rotulo: 'Parado na Roça (Chuva/Offline)', curto: 'Parado Roça', cor: '#60a5fa', icone: '🌧️', ordem: 7 },
-    aguardando_descarregamento: { rotulo: 'Ag. Descarregamento', curto: 'Fila Desc.', cor: '#f97316', icone: '⏱', ordem: 8 },
-    descarregando: { rotulo: 'Descarregando', curto: 'Descarga', cor: '#3b82f6', icone: '💧', ordem: 9 },
-    volta_vazio: { rotulo: 'Volta para Base 14', curto: 'Volta', cor: '#38bdf8', icone: '↩', ordem: 10 }
+    oficina_externa: { rotulo: 'Cidade · Oficina Externa (948)', curto: 'Ofic. Externa', cor: '#a855f7', icone: '🏙️', ordem: 4 },
+    aguardando_carregamento: { rotulo: 'Ag. Carregamento', curto: 'Ag. Carreg.', cor: '#f59e0b', icone: '⏳', ordem: 5 },
+    carregando: { rotulo: 'Carregando Base 14', curto: 'Carregamento', cor: '#10b981', icone: '🧪', ordem: 6 },
+    ida_carregado: { rotulo: 'Ida Carregado', curto: 'Ida Carreg.', cor: '#22c55e', icone: '🚛', ordem: 7 },
+    parado_roca: { rotulo: 'Parado na Roça (Chuva/Offline)', curto: 'Parado Roça', cor: '#60a5fa', icone: '🌧️', ordem: 8 },
+    aguardando_descarregamento: { rotulo: 'Ag. Descarregamento', curto: 'Fila Desc.', cor: '#f97316', icone: '⏱', ordem: 9 },
+    descarregando: { rotulo: 'Descarregando', curto: 'Descarga', cor: '#3b82f6', icone: '💧', ordem: 10 },
+    volta_vazio: { rotulo: 'Volta para Base 14', curto: 'Volta', cor: '#38bdf8', icone: '↩', ordem: 11 }
   };
 
   function norm(txt) {
@@ -466,14 +469,24 @@
     return cod === '902' || /\b(?:chuva|clima|climatic|precipitac|temporal|alagad|encharcad)\b/.test(op + ' ' + grpOp);
   }
 
+  var OFICINA_EXTERNA_RE = /\b(?:oficina\s+(?:de\s+)?terceir\w*|manut\w*\.?\s*(?:em\s+)?oficina\s+(?:de\s+)?terceir\w*|of\.?\s*terc\w*|oficina\s+externa|manutenc\w*\s+externa|manutenc\w*\s+(?:de\s+|em\s+)?terceir\w*|terceir\w*\s+oficina)\b/;
   var MANUTENCAO_RE = /\b(?:manutenc\w*|manut\b|oficina|borrach\w*|mecanic\w*|eletric\w*|solda\w*|pneu\w*|corretiv\w*|preventiv\w*|revisao|regulag\w*|quebr\w*|aguard\w*\s+(?:mecanic|oficina|peca|manut))\b/;
+
+  function ehApontamentoOficinaExterna(e) {
+    if (!e || typeof e !== 'object') return false;
+    var cod = codigoOperacao(e);
+    var op = textoOperacao(e);
+    var grpOp = norm(e && e.grupoOperacao || '');
+    if (cod === '948') return true;
+    return OFICINA_EXTERNA_RE.test(op + ' ' + grpOp);
+  }
 
   function ehApontamentoManutencao(e) {
     var cod = codigoOperacao(e);
     var op = textoOperacao(e);
     var grpOp = norm(e && e.grupoOperacao || '');
     var operadorNorm = norm(e && (e.operador || e.descFuncionario || e.descOperador) || '');
-    if (cod === '986' || cod === '903' || cod === '930' || cod === '938') return true;
+    if (cod === '986' || cod === '903' || cod === '930' || cod === '938' || cod === '948') return true;
     if (MANUTENCAO_RE.test(op + ' ' + grpOp)) return true;
     if (/\b(?:patio\s+oficina|31009998)\b/.test(operadorNorm)) return true;
     return false;
@@ -485,6 +498,17 @@
     var offline = estaOfflineChaveGeral(e, agoraTs);
     var motorOff = motorExplicitamenteDesligado(e);
     var bruto = String(e.operacao || e.descOperacao || '').trim();
+    if (ehApontamentoOficinaExterna(e)) {
+      return {
+        codigo: cod || '948',
+        tipo: 'oficina_externa',
+        categoriaUsina: 'oficina_externa',
+        icone: '🏙️',
+        rotulo: 'Manut. Oficina de Terceiro (948)',
+        emChuva: false,
+        offline: offline
+      };
+    }
     if (ehApontamentoChuva(e)) {
       return { codigo: cod || '902', tipo: 'chuva', categoriaUsina: 'chuva', icone: '🌧️', rotulo: 'Chuva (902)', emChuva: true, offline: offline };
     }
@@ -613,7 +637,7 @@
           melhorScore = dist;
           melhor = {
             numero: numeroLimpo(t),
-            nome: t.nome || ('Trator T8 ' + numeroLimpo(t)),
+            nome: t.nome || ('Trator ' + numeroLimpo(t)),
             operador: opTrator,
             distanciaKm: Number(dist.toFixed(2)),
             operacao: t.operacao || '',
@@ -626,7 +650,7 @@
           melhorScore = 2;
           melhor = {
             numero: numeroLimpo(t),
-            nome: t.nome || ('Trator T8 ' + numeroLimpo(t)),
+            nome: t.nome || ('Trator ' + numeroLimpo(t)),
             operador: opTrator,
             distanciaKm: dist !== null ? Number(dist.toFixed(2)) : null,
             operacao: t.operacao || '',
@@ -640,14 +664,15 @@
   }
 
   /* Classifica a fase real do caminhão de vinhaça respeitando as 17 cercas GPS reais da Usina e Base 14:
-     1) Lavagem (929 ou cerca Lavador id 10) -> entra automaticamente no Lavador ao lado da Usina
-     2) Manutenção na Usina (986/903/938/Oficina na Usina ou cercas id 1/14/15) -> entra na Oficina ao lado da Usina (mesmo offline/chave geral desligada!)
-     3) Manutenção FORA da Usina (Roça ou Base 14) -> permanece no local (PARADO_ROCA / AGUARDANDO_CARREGAMENTO) com alertaManutencaoForaUsina = true!
-     4) Offline / Chave Geral Desligada -> estaciona conforme cerca GPS real (Usina, Base 14 ou Parado na Roça) — NUNCA anda no trajeto!
-     5) Chuva (902) -> Usina, Base 14 ou Parado na Roça
-     6) Posto 901/906 (online) -> Posto de Combustível/Lubrificação da Usina
-     7) Base 14 (908 Aguarde / 800 Carreg. Vinhaça / cercas id 0, 6, 7)
-     8) Rodovia (Ida/Volta) -> SOMENTE online, motor ligado, não parado e velocidade >= 5 km/h. */
+     1) Manutenção Oficina de Terceiro (948 / Oficina Externa) -> vai para a Cidade · Oficina Externa (painel aparece automaticamente!)
+     2) Lavagem (929 ou cerca Lavador id 10) -> entra automaticamente no Lavador ao lado da Usina
+     3) Manutenção na Usina (986/903/938/Oficina na Usina ou cercas id 1/14/15) -> entra na Oficina ao lado da Usina (mesmo offline/chave geral desligada!)
+     4) Manutenção FORA da Usina (Roça ou Base 14) -> permanece no local (PARADO_ROCA / AGUARDANDO_CARREGAMENTO) com alertaManutencaoForaUsina = true!
+     5) Offline / Chave Geral Desligada -> estaciona conforme cerca GPS real (Usina, Base 14 ou Parado na Roça) — NUNCA anda no trajeto!
+     6) Chuva (902) -> Usina, Base 14 ou Parado na Roça
+     7) Posto 901/906 (online) -> Posto de Combustível/Lubrificação da Usina
+     8) Base 14 (908 Aguarde / 800 Carreg. Vinhaça / cercas id 0, 6, 7)
+     9) Rodovia (Ida/Volta) -> SOMENTE online, motor ligado, não parado e velocidade >= 5 km/h. */
   function classificarFase(e, cicloAtual, tratorProximo, ctx) {
     var info = ctx && typeof ctx === 'object' ? ctx : {};
     var agoraTs = info.agoraTs;
@@ -665,6 +690,7 @@
     var emChuva = ehApontamentoChuva(e);
     var emLavagemOp = cod === '929' || /\b(?:lavagem|lavador|lavando)\b/.test(op);
     var infoLavagem = detectarLavagem(e, cerca);
+    var emOficinaExternaOp = ehApontamentoOficinaExterna(e);
     var emManutencaoOp = ehApontamentoManutencao(e);
     var naOficinaCerca = !!(cerca && cerca.exata && cerca.subTipo === 'manutencao');
     var emManutencao = emManutencaoOp || naOficinaCerca;
@@ -672,12 +698,14 @@
     var estadoParado = estadoIndicaParado(e);
     var emMovimentoReal = !offline && !motorOff && !estadoParado && vel >= 5;
     var emLavagem = !!infoLavagem && !emMovimentoReal;
-    var emManutencaoNaUsina = emManutencao && !emMovimentoReal && !emChuva &&
+    var emOficinaExterna = emOficinaExternaOp && !emMovimentoReal;
+    var emManutencaoNaUsina = emManutencao && !emOficinaExternaOp && !emMovimentoReal && !emChuva &&
       (naUsina || (!emFundoRoca && !naBase && !tratorProximo));
     var faseAnt = cicloAtual ? cicloAtual.fase : '';
 
-    // 1) Caminhão OFFLINE (chave geral desligada): respeita Lavador, Oficina da Usina ou localização real (NUNCA anda no trajeto!)
+    // 1) Caminhão OFFLINE (chave geral desligada): respeita Oficina Externa, Lavador, Oficina da Usina ou localização real (NUNCA anda no trajeto!)
     if (offline) {
+      if (emOficinaExterna) return FASES.OFICINA_EXTERNA;
       if (emLavagem) return FASES.LAVAGEM;
       if (emManutencaoNaUsina) return FASES.OFICINA_USINA;
       if (naUsina) return FASES.NA_USINA;
@@ -692,12 +720,17 @@
       return FASES.NA_USINA;
     }
 
-    // 2) Lavagem explícita (929) ou cerca do Lavador (id 10): vai automaticamente para o Lavador da Usina
+    // 2) Manutenção em Oficina de Terceiro (948 / Cidade) -> exibe painel da Cidade · Oficina Externa automaticamente!
+    if (emOficinaExterna) {
+      return FASES.OFICINA_EXTERNA;
+    }
+
+    // 3) Lavagem explícita (929) ou cerca do Lavador (id 10): vai automaticamente para o Lavador da Usina
     if (emLavagem && (emLavagemOp || !emChuva)) {
       return FASES.LAVAGEM;
     }
 
-    // 3) Apontamento de CHUVA (902): respeita a localização real (Usina vs Base 14 vs Roça)
+    // 4) Apontamento de CHUVA (902): respeita a localização real (Usina vs Base 14 vs Roça)
     if (emChuva) {
       if (naUsina) return FASES.NA_USINA;
       if (emFundoRoca || tratorProximo) return FASES.PARADO_ROCA;
@@ -708,32 +741,32 @@
       return FASES.NA_USINA;
     }
 
-    // 4) Oficina / Manutenção NA USINA (986/903/930/938 ou cercas Oficina id 1/14/15): entra automaticamente na Oficina ao lado da Usina!
+    // 5) Oficina / Manutenção NA USINA (986/903/930/938 ou cercas Oficina id 1/14/15): entra automaticamente na Oficina ao lado da Usina!
     if (emManutencaoNaUsina) {
       return FASES.OFICINA_USINA;
     }
 
-    // 5) Posto de Combustível / Lubrificação da Usina (901 / 906 ou cerca física id 2 online parado)
+    // 6) Posto de Combustível / Lubrificação da Usina (901 / 906 ou cerca física id 2 online parado)
     if (detectarPostoCombustivel(e, cerca)) {
       return FASES.POSTO_COMBUSTIVEL;
     }
 
-    // 6) Caminhão fisicamente dentro da Usina Branco Peres (14 cercas GPS ou Fundo 25) e parado -> SEMPRE NA_USINA
+    // 7) Caminhão fisicamente dentro da Usina Branco Peres (14 cercas GPS ou Fundo 25) e parado -> SEMPRE NA_USINA
     if (naUsina && !emMovimentoReal) {
       return FASES.NA_USINA;
     }
 
-    // 7) Equipamento em Manutenção FORA DA USINA (Roça ou Base 14) parado -> permanece no local com alerta acima da frota!
+    // 8) Equipamento em Manutenção FORA DA USINA (Roça ou Base 14) parado -> permanece no local com alerta acima da frota!
     if (emManutencaoOp && !emMovimentoReal) {
       return naBase ? FASES.AGUARDANDO_CARREGAMENTO : FASES.PARADO_ROCA;
     }
 
-    // 8) Aguardando Carregamento na Base Fundo 14 (908 ou cercas id 6/7) — checa ANTES de Carregando!
+    // 9) Aguardando Carregamento na Base Fundo 14 (908 ou cercas id 6/7) — checa ANTES de Carregando!
     if (cod === '908' || /\bag(?:uardando|uard)?\s+(?:carreg\w*|abast\w*\s+vinhac|base)\b|\bfila\s+(?:carreg\w*|base)\b/.test(op)) {
       return FASES.AGUARDANDO_CARREGAMENTO;
     }
 
-    // 9) Carregamento de Vinhaça na Base Fundo 14 (800 / CARREG.VINHACA ou cerca física id 0 online parado)
+    // 10) Carregamento de Vinhaça na Base Fundo 14 (800 / CARREG.VINHACA ou cerca física id 0 online parado)
     if (cod === '800' || (!/\bag(?:uardando|uard)?\b/.test(op) && /\b(?:abast\w*\s+vinhac|carreg\w*\s+vinhac|carregando|carregamento)\b/.test(op) && (naBase || !/\bdescarg|descarreg/.test(op)))) {
       return FASES.CARREGANDO;
     }
@@ -744,24 +777,24 @@
       return FASES.AGUARDANDO_CARREGAMENTO;
     }
 
-    // 10) Paradas operacionais (Ag. Sequência 964, Refeição 900, Troca Turno 925, Pátio Usina 995, Checklist 963, Parado 2ª Ordem 909, Falta Insumo 918)
+    // 11) Paradas operacionais (Ag. Sequência 964, Refeição 900, Troca Turno 925, Pátio Usina 995, Checklist 963, Parado 2ª Ordem 909, Falta Insumo 918)
     var ehParadaPatio = (cod === '964' || cod === '900' || cod === '925' || cod === '909' || cod === '918' || cod === '963' || cod === '995' || cod === '987' || cod === '953') ||
       /\bag(?:uardando|uard)?\s+sequenc|\bpatio\s+usina\b/.test(op);
     if (ehParadaPatio && vel < 5 && !naBase) {
       return (emFundoRoca || tratorProximo) ? FASES.PARADO_ROCA : FASES.NA_USINA;
     }
 
-    // 11) Aguardando Descarregamento na Roça (992)
+    // 12) Aguardando Descarregamento na Roça (992)
     if (!naBase && (cod === '992' || /\bag(?:uardando|uard)?\s+(?:descarreg\w*|descarg\w*|trator|aplicad\w*)\b|\bfila\s+(?:descarg\w*|descarreg\w*|roca)\b/.test(op))) {
       return FASES.AGUARDANDO_DESCARREGAMENTO;
     }
 
-    // 12) Descarregando na Roça (nunca na Usina, nunca na Base 14, nunca em chuva/offline!)
+    // 13) Descarregando na Roça (nunca na Usina, nunca na Base 14, nunca em chuva/offline!)
     if (!naUsina && !naBase && /\b(?:descarregando|descarregamento|descarga|transfer\w*\s+vinhac|abastec\w*\s+trator|aplicac\w*\s+vinhac)\b/.test(op)) {
       return FASES.DESCARREGANDO;
     }
 
-    // 13) Movimentação real na Rodovia (EXIGE online, motor não desligado, estado não parado e velocidade >= 5 km/h)
+    // 14) Movimentação real na Rodovia (EXIGE online, motor não desligado, estado não parado e velocidade >= 5 km/h)
     if (/\b(?:desloc\w*\s+vazio|retorno|voltando|volta\s+(?:para\s+)?base)\b/.test(op)) {
       if (emMovimentoReal) return FASES.VOLTA_VAZIO;
       if (naUsina) return FASES.NA_USINA;
@@ -776,7 +809,7 @@
       return FASES.PARADO_ROCA;
     }
 
-    // 14) Inferência espacial segura para operações genéricas
+    // 15) Inferência espacial segura para operações genéricas
     if (naBase && vel < 5) {
       if (faseAnt === FASES.CARREGANDO) return FASES.CARREGANDO;
       return FASES.AGUARDANDO_CARREGAMENTO;
@@ -821,26 +854,30 @@
     var ap = detectarApontamentoParada(t, agoraTs, cerca);
     var offline = estaOfflineChaveGeral(t, agoraTs);
     var emChuva = ehApontamentoChuva(t);
+    var emOficinaExterna = ehApontamentoOficinaExterna(t);
     var emManutencao = ehApontamentoManutencao(t);
     var emLavagem = !!detectarLavagem(t, cerca);
     var atrasoSeg = calcularAtrasoSeg(t, agoraTs);
     var emUsina = cerca ? cerca.zona === 'usina' : naUsinaFundo25(t);
-    var localT = emUsina
-      ? (cerca ? ('Usina · ' + cerca.nome) : 'Fundo 25 — Usina')
-      : (extrairFundoRotulo(t) || 'Campo');
+    var localT = emOficinaExterna
+      ? 'Cidade · Oficina Externa (Terceiro)'
+      : (emUsina
+        ? (cerca ? ('Usina · ' + cerca.nome) : 'Fundo 25 — Usina')
+        : (extrairFundoRotulo(t) || 'Campo'));
     return {
       id: t.id != null ? String(t.id) : numeroLimpo(t),
       numero: numeroLimpo(t),
-      nome: t.nome || ('Trator T8 ' + numeroLimpo(t)),
+      nome: 'Trator ' + numeroLimpo(t),
       operador: formatarNomeMotorista(t.operador || t.descFuncionario || t.descOperador || ''),
       local: localT,
       naUsina: emUsina,
       operacao: String(t.operacao || t.descOperacao || '').trim(),
       apontamento: ap,
       emChuva: emChuva,
+      emOficinaExterna: emOficinaExterna,
       emManutencao: emManutencao,
       emLavagem: emLavagem,
-      alertaManutencaoForaUsina: !!(emManutencao && !emUsina),
+      alertaManutencaoForaUsina: !!(emManutencao && !emOficinaExterna && !emUsina),
       offline: offline,
       atrasoSeg: atrasoSeg,
       velocidade: offline ? 0 : Math.round(Number(t.velocidade || t.vlVelocidade || 0) || 0)
@@ -860,6 +897,7 @@
         posto_combustivel: 0,
         lavagem: 0,
         oficina_usina: 0,
+        oficina_externa: 0,
         aguardando_carregamento: 0,
         carregando: 0,
         ida_carregado: 0,
@@ -877,6 +915,7 @@
       emChuva: false,
       emLavagem: false,
       emManutencao: false,
+      emOficinaExterna: false,
       alertaManutencaoForaUsina: false,
       alertaManutencaoLocal: '',
       offline: false,
@@ -1072,14 +1111,14 @@
               fundoInferido = 'Próx. ' + melhorRef.fundoRotulo;
             } else if (trator) {
               emFundoRocaCtx = true;
-              fundoInferido = 'Roça · Próx. T8 ' + trator.numero;
+              fundoInferido = 'Roça · Próx. Trator ' + trator.numero;
             } else if (dUsina !== null && dUsina > 0.85) {
               emFundoRocaCtx = true;
               fundoInferido = 'Na Roça (' + dUsina.toFixed(1) + ' km Usina)';
             }
           } else if (trator) {
             emFundoRocaCtx = true;
-            fundoInferido = 'Roça · Próx. T8 ' + trator.numero;
+            fundoInferido = 'Roça · Próx. Trator ' + trator.numero;
           }
         }
 
@@ -1201,24 +1240,26 @@
         }
 
         var apParada = detectarApontamentoParada(e, ts, cerca);
+        var emOficinaExternaOp = ehApontamentoOficinaExterna(e);
         var emManutencaoOp = ehApontamentoManutencao(e);
         ciclo.apontamentoParada = apParada;
         ciclo.apontamentoUsina = apParada; // compatibilidade
         ciclo.emChuva = ehApontamentoChuva(e);
         ciclo.emLavagem = novaFase === FASES.LAVAGEM;
-        ciclo.emManutencao = emManutencaoOp || novaFase === FASES.OFICINA_USINA;
+        ciclo.emOficinaExterna = novaFase === FASES.OFICINA_EXTERNA;
+        ciclo.emManutencao = emManutencaoOp || novaFase === FASES.OFICINA_USINA || novaFase === FASES.OFICINA_EXTERNA;
         ciclo.offline = offline;
         ciclo.atrasoSeg = calcularAtrasoSeg(e, ts);
         ciclo.motor = e.motor === false ? false : (e.motor === true ? true : null);
 
         var fundoRotulo = extrairFundoRotulo(e);
-        if (!naUsinaCtx && !naBaseCtx && fundoRotulo && codF !== '14' && codF !== '25') {
+        if (!naUsinaCtx && !naBaseCtx && novaFase !== FASES.OFICINA_EXTERNA && fundoRotulo && codF !== '14' && codF !== '25') {
           ciclo.fundoDestino = fundoRotulo;
-        } else if (!naUsinaCtx && !naBaseCtx && fundoInferido) {
+        } else if (!naUsinaCtx && !naBaseCtx && novaFase !== FASES.OFICINA_EXTERNA && fundoInferido) {
           ciclo.fundoDestino = fundoInferido;
         }
 
-        if (novaFase === FASES.NA_USINA || novaFase === FASES.OFICINA_USINA || novaFase === FASES.LAVAGEM || novaFase === FASES.POSTO_COMBUSTIVEL) {
+        if (novaFase === FASES.NA_USINA || novaFase === FASES.OFICINA_USINA || novaFase === FASES.OFICINA_EXTERNA || novaFase === FASES.LAVAGEM || novaFase === FASES.POSTO_COMBUSTIVEL) {
           ciclo.tratorFrota = '';
           ciclo.tratorNome = '';
           ciclo.tratorOperador = '';
@@ -1227,14 +1268,14 @@
           if (pos) ciclo.destPos = pos;
           if (trator && trator.numero && FROTAS_TRATOR_VINHACA_OFICIAIS[trator.numero]) {
             ciclo.tratorFrota = trator.numero;
-            ciclo.tratorNome = trator.nome || ('Trator T8 ' + trator.numero);
+            ciclo.tratorNome = 'Trator ' + trator.numero;
             ciclo.tratorOperador = trator.operador || '';
           }
         } else if (novaFase === FASES.AGUARDANDO_DESCARREGAMENTO || novaFase === FASES.PARADO_ROCA) {
           if (pos) ciclo.destPos = pos;
           if (trator && trator.numero && FROTAS_TRATOR_VINHACA_OFICIAIS[trator.numero] && !ciclo.tratorFrota) {
             ciclo.tratorFrota = trator.numero;
-            ciclo.tratorNome = trator.nome || ('Trator T8 ' + trator.numero);
+            ciclo.tratorNome = 'Trator ' + trator.numero;
             ciclo.tratorOperador = trator.operador || '';
           }
         }
@@ -1246,7 +1287,9 @@
           ciclo.operador = opFormatado;
         }
         ciclo.cercaNome = cerca ? cerca.nome : '';
-        if (novaFase === FASES.LAVAGEM) {
+        if (novaFase === FASES.OFICINA_EXTERNA) {
+          ciclo.localAtual = 'Cidade · Oficina Externa (Terceiro)';
+        } else if (novaFase === FASES.LAVAGEM) {
           ciclo.localAtual = cerca && cerca.subTipo === 'lavagem' ? 'Usina · Lavador (929)' : 'Usina · Lavador';
         } else if (novaFase === FASES.OFICINA_USINA) {
           ciclo.localAtual = cerca && cerca.subTipo === 'manutencao' ? ('Usina · ' + cerca.nome) : 'Usina · Oficina Mecânica';
@@ -1258,8 +1301,8 @@
           ciclo.localAtual = fundoRotulo || fundoInferido || '';
         }
 
-        // Alerta de manutenção FORA DA USINA (ex.: quebrou na Roça, Rodovia ou Base Fundo 14)
-        ciclo.alertaManutencaoForaUsina = !!(emManutencaoOp && !naUsinaCtx && novaFase !== FASES.OFICINA_USINA);
+        // Alerta de manutenção FORA DA USINA (ex.: quebrou na Roça, Rodovia ou Base Fundo 14 — distinto da Oficina Externa na Cidade 948)
+        ciclo.alertaManutencaoForaUsina = !!(emManutencaoOp && !emOficinaExternaOp && !naUsinaCtx && novaFase !== FASES.OFICINA_USINA && novaFase !== FASES.OFICINA_EXTERNA);
         ciclo.alertaManutencaoLocal = ciclo.alertaManutencaoForaUsina
           ? (ciclo.localAtual || ciclo.fundoDestino || (naBaseCtx ? 'Base Fundo 14' : 'Fora da Usina'))
           : '';
@@ -1362,8 +1405,8 @@
     };
   }
 
-  /* Simulador realista de 13 caminhões Scania Brancos 9 eixos (frotas 4608..4620)
-     + os 3 Tratores Azuis T8 oficiais (32268, 32270, 32271), usando as coordenadas reais da Usina Branco Peres e Base Fundo 14! */
+  /* Simulador realista de 14 caminhões Scania Brancos 9 eixos (frotas 4607..4620)
+     + os 3 Tratores oficiais (32268, 32270, 32271), usando as coordenadas reais da Usina Branco Peres e Base Fundo 14! */
   function criarSimulador() {
     var simTracker = criarTracker({ persistir: false });
     var simTs = Date.now();
@@ -1382,6 +1425,14 @@
     }
 
     var caminhoes = [
+      {
+        numero: '4607', nome: '4607 - Scania Branco Vinhaça 9 Eixos', operador: 'Anderson Oliveira',
+        fundo: '177', descFazenda: 'Fazenda Boa Esperança', trator: '32268',
+        etapas: [
+          { fase: 'oficina_externa', durMin: 40, op: '948 - Manut. Oficina Terceiro - HR', vel: 0, local: 'cidade_oficina', motor: false, atraso: 2400 }
+        ].concat(etapasCircuito(4, 19, 22, 5, 16, 19)),
+        etapaIdx: 0, minutosNaEtapa: 28.0
+      },
       {
         numero: '4608', nome: '4608 - Scania Branco Vinhaça 9 Eixos', operador: 'Pedro Augusto',
         fundo: '177', descFazenda: 'Fazenda Boa Esperança', trator: '32268',
@@ -1479,9 +1530,9 @@
     ];
 
     var tratoresSim = [
-      { id: 'TR-32268', numero: '32268', nome: '32268 - Trator New Holland T8 Vinhaça', operador: 'João Batista', tipo: 'TRATOR DE PNEU', grupoEquipamento: 'APLICAÇÃO DE VINHAÇA', cdFazenda: '177', descFazenda: 'Fazenda Boa Esperança', operacao: 'Aplicação Vinhaça Localizada', lat: -21.548, lon: -51.098, atraso: 5 },
-      { id: 'TR-32270', numero: '32270', nome: '32270 - Trator New Holland T8 Vinhaça', operador: 'Edson Pereira', tipo: 'TRATOR DE PNEU', grupoEquipamento: 'APLICAÇÃO DE VINHAÇA', cdFazenda: '42', descFazenda: 'Fazenda Santa Luzia', operacao: '902 - Chuva - HR', lat: -21.525, lon: -51.078, atraso: 1200 },
-      { id: 'TR-32271', numero: '32271', nome: '32271 - Trator New Holland T8 Vinhaça', operador: 'Paulo Sérgio', tipo: 'TRATOR DE PNEU', grupoEquipamento: 'APLICAÇÃO DE VINHAÇA', cdFazenda: '38', descFazenda: 'Fazenda São João', operacao: 'Aplicação Vinhaça Localizada', lat: -21.565, lon: -51.115, atraso: 5 }
+      { id: 'TR-32268', numero: '32268', nome: 'Trator 32268', operador: 'João Batista', tipo: 'TRATOR DE PNEU', grupoEquipamento: 'APLICAÇÃO DE VINHAÇA', cdFazenda: '177', descFazenda: 'Fazenda Boa Esperança', operacao: 'Aplicação Vinhaça Localizada', lat: -21.548, lon: -51.098, atraso: 5 },
+      { id: 'TR-32270', numero: '32270', nome: 'Trator 32270', operador: 'Edson Pereira', tipo: 'TRATOR DE PNEU', grupoEquipamento: 'APLICAÇÃO DE VINHAÇA', cdFazenda: '42', descFazenda: 'Fazenda Santa Luzia', operacao: '902 - Chuva - HR', lat: -21.525, lon: -51.078, atraso: 1200 },
+      { id: 'TR-32271', numero: '32271', nome: 'Trator 32271', operador: 'Paulo Sérgio', tipo: 'TRATOR DE PNEU', grupoEquipamento: 'APLICAÇÃO DE VINHAÇA', cdFazenda: '38', descFazenda: 'Fazenda São João', operacao: 'Aplicação Vinhaça Localizada', lat: -21.565, lon: -51.115, atraso: 5 }
     ];
 
     function montarSnapshot(c, et, fracOverride) {
@@ -1496,7 +1547,12 @@
       var lon = baseLon;
       var cdFaz = '14';
       var descFaz = 'Base Fundo 14';
-      if (et.local === 'usina_patio' || et.local === 'usina') {
+      if (et.local === 'cidade_oficina') {
+        lat = -21.6820;
+        lon = -51.0720;
+        cdFaz = '0';
+        descFaz = 'Cidade · Oficina Externa';
+      } else if (et.local === 'usina_patio' || et.local === 'usina') {
         lat = -21.4917300;
         lon = -51.0314190;
         cdFaz = '25';
@@ -1630,6 +1686,7 @@
     calcularAtrasoSeg: calcularAtrasoSeg,
     estaOfflineChaveGeral: estaOfflineChaveGeral,
     ehApontamentoChuva: ehApontamentoChuva,
+    ehApontamentoOficinaExterna: ehApontamentoOficinaExterna,
     ehApontamentoManutencao: ehApontamentoManutencao,
     naBaseFundo14: naBaseFundo14,
     naUsinaFundo25: naUsinaFundo25,
