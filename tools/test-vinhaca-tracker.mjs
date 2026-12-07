@@ -267,3 +267,104 @@ test('simulador 3D cobre todas as 9 fases + 3 baias na Usina (Chuva, Ag. Sequên
   assert.ok(depois.historico.length >= 1, 'deve fechar ao menos 1 ciclo completo no simulador');
   assert.ok(Boolean(depois.historico[0].operador), 'ciclo fechado deve preservar nome do motorista');
 });
+
+test('17 cercas GPS oficiais da Usina Branco Peres e Base Fundo 14: sobrepõem cdFazenda vazio/desatualizado e classificam baias exatas', () => {
+  assert.equal(trackerMod.CERCAS_BRANCO_PERES.length, 17);
+
+  // Todas as 17 coordenadas exatas fornecidas devem resolver para sua respectiva zona e subTipo
+  for (const cerca of trackerMod.CERCAS_BRANCO_PERES) {
+    const det = trackerMod.detectarCercaBrancoPeres({ lat: cerca.lat, lon: cerca.lon });
+    assert.ok(det, `cerca id ${cerca.id} (${cerca.nome}) deve ser detectada`);
+    assert.equal(det.zona, cerca.zona, `cerca id ${cerca.id} deve resolver zona=${cerca.zona}`);
+    assert.equal(det.subTipo, cerca.subTipo, `cerca id ${cerca.id} deve resolver subTipo=${cerca.subTipo}`);
+    assert.equal(det.exata, true, `cerca id ${cerca.id} deve marcar exata=true no centro`);
+  }
+
+  // Coordenada fora da Usina e fora da Base 14 (Roça Fundo 177 ~7,5 km ao sul) não dispara cerca
+  assert.equal(trackerMod.detectarCercaBrancoPeres({ lat: -21.548, lon: -51.098 }), null);
+
+  const tracker = trackerMod.criarTracker({ persistir: false });
+  const t = 1_765_060_000_000;
+
+  const res = tracker.processarFrota([
+    // 4608: no Pátio Usina (id 3) com cdFazenda='0' (vazio) e Chuva (902) + offline -> DEVE ir para Usina / Chuva!
+    {
+      id: 'VN-4608', numero: '4608', grupoEquipamento: 'TRANSP. VINHAÇA',
+      cdFazenda: '0', operacao: '902 - Chuva - HR', velocidade: 0, motor: false, atraso: 7200,
+      vlLatitude: -21.49173, vlLongitude: -51.031419, descFuncionario: '31001111 - PEDRO AUGUSTO',
+    },
+    // 4609: no Pátio Usina (id 8) com cdFazenda STALE '177' (última roça) e op antiga '274' + offline -> DEVE ir para Usina!
+    {
+      id: 'VN-4609', numero: '4609', grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
+      cdFazenda: '177', descFazenda: 'Fazenda Boa Esperança',
+      operacao: '274 - TRANSPORTE DE VINHACA LOCALIZADA', velocidade: 0, motor: false, atraso: 5400,
+      lat: -21.49254, lon: -51.03133,
+    },
+    // 4610: no Pátio Usina (id 11) com cdFazenda STALE '14' (Base 14) e op '908' online parado -> GPS Usina prevalece -> NA_USINA!
+    {
+      id: 'VN-4610', numero: '4610', grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
+      cdFazenda: '14', operacao: '908 - AGUARD CARREG.', velocidade: 0, motor: false, atraso: 5,
+      lat: -21.490553, lon: -51.031211,
+    },
+    // 4612: dentro da cerca Oficina/Manutenção 1 (id 1, 986) sem operação explícita -> DEVE cair na baia Manutenção da Usina!
+    {
+      id: 'VN-4612', numero: '4612', grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
+      cdFazenda: '0', operacao: '953 - SEM APONTAMENTO', velocidade: 0, motor: false, atraso: 10,
+      lat: -21.4911634, lon: -51.0290857,
+    },
+    // 4613: dentro da cerca Lavagem (id 10, 929) -> NA_USINA / Lavagem!
+    {
+      id: 'VN-4613', numero: '4613', grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
+      cdFazenda: '0', operacao: '', velocidade: 0, motor: false, atraso: 10,
+      lat: -21.49132, lon: -51.02983,
+    },
+    // 4614: dentro da cerca Posto (id 2, 901 ABASTECI LUBRI) online -> POSTO_COMBUSTIVEL!
+    {
+      id: 'VN-4614', numero: '4614', grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
+      cdFazenda: '0', operacao: 'ABASTECI LUBRI', velocidade: 0, motor: false, atraso: 5,
+      lat: -21.4910096, lon: -51.0298989,
+    },
+    // 4615: na Base Fundo 14 (id 0, 800 CARREG.VINHACA) mesmo sem cdFazenda -> CARREGANDO!
+    {
+      id: 'VN-4615', numero: '4615', grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
+      cdFazenda: '0', operacao: 'CARREG.VINHACA', velocidade: 0, motor: false, atraso: 5,
+      lat: -21.4806231, lon: -51.0311769,
+    },
+    // 4617: na Base Fundo 14 Aguarde (id 6, 908 AGUARD CARREG.) -> AGUARDANDO_CARREGAMENTO!
+    {
+      id: 'VN-4617', numero: '4617', grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
+      cdFazenda: '0', operacao: 'AGUARD CARREG.', velocidade: 0, motor: false, atraso: 5,
+      lat: -21.48085, lon: -51.030309,
+    },
+    // 4616: parado por chuva na Roça (fora das cercas da Usina e Base 14) -> PARADO_ROCA!
+    {
+      id: 'VN-4616', numero: '4616', grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
+      cdFazenda: '177', descFazenda: 'Fazenda Boa Esperança',
+      operacao: '902 - Chuva - HR', velocidade: 0, motor: false, atraso: 3600,
+      lat: -21.548, lon: -51.098,
+    },
+  ], t);
+
+  const byNum = Object.fromEntries(res.ativos.map((c) => [c.numero, c]));
+  assert.equal(byNum['4608'].fase, 'na_usina');
+  assert.equal(byNum['4608'].apontamentoParada.categoriaUsina, 'chuva');
+  assert.ok(byNum['4608'].localAtual.includes('Usina'));
+
+  assert.equal(byNum['4609'].fase, 'na_usina', 'cerca GPS Usina deve sobrepor cdFazenda stale 177');
+  assert.equal(byNum['4609'].offline, true);
+  assert.ok(byNum['4609'].localAtual.includes('Usina'), 'localAtual na Usina não deve mostrar Fundo 177 antigo');
+
+  assert.equal(byNum['4610'].fase, 'na_usina', 'cerca GPS Usina deve sobrepor cdFazenda stale 14');
+  assert.equal(byNum['4612'].fase, 'na_usina');
+  assert.equal(byNum['4612'].apontamentoParada.categoriaUsina, 'manutencao', 'cerca 986 Oficina deve classificar na baia Manutenção');
+  assert.equal(byNum['4613'].fase, 'na_usina');
+  assert.equal(byNum['4613'].apontamentoParada.tipo, 'lavagem');
+
+  assert.equal(byNum['4614'].fase, 'posto_combustivel');
+  assert.equal(byNum['4614'].postoAtual.codigo, '901');
+
+  assert.equal(byNum['4615'].fase, 'carregando');
+  assert.equal(byNum['4617'].fase, 'aguardando_carregamento');
+  assert.equal(byNum['4616'].fase, 'parado_roca');
+});
+

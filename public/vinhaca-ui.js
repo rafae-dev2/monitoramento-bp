@@ -11,6 +11,7 @@
   var LIVE_STORAGE_KEY = 'bp_vinhaca_live_feed_v2';
   var LIVE_STORAGE_KEY_LEGADO = 'bp_vinhaca_live_feed_v1';
   var SESSION_ENDPOINT = '/.netlify/functions/session';
+  var MONITORAMENTO_STREAM_API = 'https://api-usa.saas-solinftec.com/monitoramento/v2';
   var POLL_DIRETO_MS = 25000;
 
   var trackerReal = TrackerMod.criarTracker({ persistir: true });
@@ -22,16 +23,23 @@
   var aberto = false;
   var timerTick = null;
   var timerPollDireto = null;
+  var mapaFrotaReal = new Map();
+  var geoStreamCache = new Map();
   var ultimaFrotaReal = [];
   var ultimoTsReal = 0;
   var ultimaSincroniaMapaTs = 0;
   var ultimaSincroniaCanalTs = 0;
+  var totalLinhasSgpa = 0;
   var origemTelemetria = '';
   var estadoTelemetriaDireta = 'ocioso'; // ocioso | carregando | ok | erro
   var erroTelemetriaDireta = '';
   var sessaoDireta = null;
   var sessaoDiretaTs = 0;
   var buscaDiretaEmCurso = null;
+  var workerStream = null;
+  var streamVivo = false;
+  var streamRetryTimer = null;
+  var streamTokenAtual = '';
   var overlayEl = null;
   var canal = null;
   var canalLegado = null;
@@ -52,6 +60,12 @@
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
+  }
+
+  function extrairCoordNum(v) {
+    if (v === null || v === undefined || v === '') return null;
+    var n = Number(String(v).replace(',', '.').trim());
+    return Number.isFinite(n) && n !== 0 ? n : null;
   }
 
   function partirEquipamentoSgpa(desc, id) {
@@ -105,6 +119,8 @@
       .map(function (v) { return v && String(v) !== '0' ? String(v) : ''; })
       .filter(Boolean)
       .join(' / ');
+    var lat = extrairCoordNum(row.vlLatitude != null ? row.vlLatitude : (row.nrLatitude != null ? row.nrLatitude : (row.latitude != null ? row.latitude : row.lat)));
+    var lon = extrairCoordNum(row.vlLongitude != null ? row.vlLongitude : (row.nrLongitude != null ? row.nrLongitude : (row.longitude != null ? row.longitude : (row.lng != null ? row.lng : row.lon))));
     return {
       id: id,
       numero: p.numero,
@@ -131,11 +147,15 @@
       cdFazenda: cf,
       descFazenda: String(row.descFazenda || row.nmFazenda || row.descFundo || '').trim(),
       local: loc,
+      lat: lat,
+      lon: lon,
       geohash: String(row.geohash || '').trim().toLowerCase()
     };
   }
 
   function compactarEquipamento(e) {
+    var lat = extrairCoordNum(e.lat != null ? e.lat : (e.latitude != null ? e.latitude : (e.vlLatitude != null ? e.vlLatitude : e.nrLatitude)));
+    var lon = extrairCoordNum(e.lon != null ? e.lon : (e.lng != null ? e.lng : (e.longitude != null ? e.longitude : (e.vlLongitude != null ? e.vlLongitude : e.nrLongitude))));
     return {
       id: e.id != null ? String(e.id) : '',
       numero: e.numero != null ? String(e.numero) : '',
@@ -164,10 +184,58 @@
       cdFazenda: e.cdFazenda != null ? String(e.cdFazenda) : '',
       descFazenda: e.descFazenda || '',
       local: e.local || '',
-      lat: e.lat != null ? e.lat : e.latitude,
-      lon: e.lon != null ? e.lon : (e.lng != null ? e.lng : e.longitude),
-      geohash: e.geohash || ''
+      lat: lat,
+      lon: lon,
+      geohash: String(e.geohash || '').trim().toLowerCase()
     };
+  }
+
+  function chaveMapaEq(eq) {
+    if (!eq || typeof eq !== 'object') return '';
+    return String(eq.id || eq.cdEquipamento || eq.numero || '').trim();
+  }
+
+  /* Mescla cada equipamento preservando GPS (geohash/lat/lon) já recebido do stream ou do mapa principal,
+     evitando que uma leitura de /estatistica/monitoramento sem coordenadas apague a posição real! */
+  function mesclarListaNaFrotaReal(listaNorm) {
+    var listaFinal = [];
+    for (var i = 0; i < listaNorm.length; i += 1) {
+      var novo = listaNorm[i];
+      var chave = chaveMapaEq(novo);
+      if (!chave) continue;
+      var ant = mapaFrotaReal.get(chave) || null;
+      var geo = geoStreamCache.get(chave) || null;
+      var mesclado = Object.assign({}, novo);
+      if (!mesclado.geohash) {
+        if (geo && geo.geohash) mesclado.geohash = geo.geohash;
+        else if (ant && ant.geohash) mesclado.geohash = ant.geohash;
+      }
+      if (mesclado.lat == null || mesclado.lon == null) {
+        if (geo && geo.lat != null && geo.lon != null) {
+          mesclado.lat = geo.lat;
+          mesclado.lon = geo.lon;
+        } else if (ant && ant.lat != null && ant.lon != null) {
+          mesclado.lat = ant.lat;
+          mesclado.lon = ant.lon;
+        }
+      }
+      if (!mesclado.cdFazenda && geo && geo.cdFazenda) mesclado.cdFazenda = geo.cdFazenda;
+      if (!mesclado.descFazenda && geo && geo.descFazenda) mesclado.descFazenda = geo.descFazenda;
+      if (!mesclado.operador && ant && ant.operador && !novo.operador) {
+        // Só reaproveita operador se veio de quadro sem campo de motorista
+        if (geo && geo.operador) mesclado.operador = geo.operador;
+      }
+      if (mesclado.geohash || (mesclado.lat != null && mesclado.lon != null)) {
+        geoStreamCache.set(chave, Object.assign({}, geo || {}, {
+          geohash: mesclado.geohash || (geo && geo.geohash) || '',
+          lat: mesclado.lat != null ? mesclado.lat : (geo ? geo.lat : null),
+          lon: mesclado.lon != null ? mesclado.lon : (geo ? geo.lon : null)
+        }));
+      }
+      mapaFrotaReal.set(chave, mesclado);
+      listaFinal.push(mesclado);
+    }
+    return listaFinal;
   }
 
   function transmitirFrotaAoVivo(listaRelevante, ts) {
@@ -193,7 +261,7 @@
       var data = JSON.parse(raw);
       if (!data || !Array.isArray(data.lista)) return;
       if (data.ts && Date.now() - Number(data.ts) > 15 * 60 * 1000) return;
-      var normalizados = data.lista.map(compactarEquipamento);
+      var normalizados = mesclarListaNaFrotaReal(data.lista.map(compactarEquipamento));
       ultimaFrotaReal = normalizados;
       ultimoTsReal = Number(data.ts) || Date.now();
       ultimaSincroniaMapaTs = ultimoTsReal;
@@ -208,7 +276,7 @@
     var msg = ev && ev.data;
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'frota' && Array.isArray(msg.lista)) {
-      var listaNorm = msg.lista.map(compactarEquipamento);
+      var listaNorm = mesclarListaNaFrotaReal(msg.lista.map(compactarEquipamento));
       ultimaFrotaReal = listaNorm;
       ultimoTsReal = Number(msg.ts) || Date.now();
       ultimaSincroniaMapaTs = Date.now();
@@ -243,7 +311,7 @@
     });
   }
 
-  /* ==================== MOTOR DIRETO DE TELEMETRIA REAL SGPA ==================== */
+  /* ==================== MOTOR DIRETO DE TELEMETRIA REAL SGPA + STREAM AO VIVO ==================== */
   function fetchJsonTimeout(url, opcoes, timeoutMs) {
     var ms = timeoutMs || 15000;
     var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -296,13 +364,145 @@
       });
   }
 
-  function buscarViaProxySgpa(rota, tentarRenovar) {
+  function processarQuadrosStreamVinhaca(itens) {
+    if (!Array.isArray(itens) || !itens.length) return;
+    var atualizouConhecido = false;
+    for (var i = 0; i < itens.length; i += 1) {
+      var q = itens[i];
+      if (!q || q.type === 'alarme') continue;
+      var id = String(q.cdEquipamento || q.idEquipamento || '').trim();
+      if (!id) continue;
+      var h = q.geohash != null ? String(q.geohash).trim().toLowerCase() : '';
+      var latQ = extrairCoordNum(q.vlLatitude != null ? q.vlLatitude : (q.nrLatitude != null ? q.nrLatitude : (q.latitude != null ? q.latitude : q.lat)));
+      var lonQ = extrairCoordNum(q.vlLongitude != null ? q.vlLongitude : (q.nrLongitude != null ? q.nrLongitude : (q.longitude != null ? q.longitude : (q.lng != null ? q.lng : q.lon))));
+      var cfQ = q.cdFazenda != null && String(q.cdFazenda).trim() !== '' && String(q.cdFazenda).trim() !== '0'
+        ? String(q.cdFazenda).trim()
+        : '';
+      var descFazQ = String(q.descFazenda || q.nmFazenda || q.descFundo || '').trim();
+      var opQ = q.descOperador != null ? TrackerMod.formatarNomeMotorista(q.descOperador) : '';
+      var geoAnt = geoStreamCache.get(id) || {};
+      geoStreamCache.set(id, {
+        geohash: h || geoAnt.geohash || '',
+        lat: latQ !== null ? latQ : (geoAnt.lat != null ? geoAnt.lat : null),
+        lon: lonQ !== null ? lonQ : (geoAnt.lon != null ? geoAnt.lon : null),
+        cdFazenda: cfQ || geoAnt.cdFazenda || '',
+        descFazenda: descFazQ || geoAnt.descFazenda || '',
+        operador: opQ || geoAnt.operador || ''
+      });
+
+      var existente = mapaFrotaReal.get(id);
+      if (!existente) continue;
+      if (q.deleted === true) {
+        mapaFrotaReal.delete(id);
+        atualizouConhecido = true;
+        continue;
+      }
+      if (h) existente.geohash = h;
+      if (latQ !== null && lonQ !== null) {
+        existente.lat = latQ;
+        existente.lon = lonQ;
+      }
+      if (q.descOperacao !== undefined || (q.cdOperacao !== undefined && q.cdOperacao !== null)) {
+        existente.operacao = q.descOperacao != null ? String(q.descOperacao).trim() : '';
+        existente.cdOperacao = String(q.cdOperacao || '');
+      }
+      if (q.descOperador !== undefined && q.descOperador !== null) {
+        existente.operador = TrackerMod.formatarNomeMotorista(q.descOperador);
+      }
+      if (q.cdEstado !== undefined) existente.cdEstado = String(q.cdEstado);
+      if (q.descEstado) existente.estadoTxt = String(q.descEstado);
+      if (cfQ) existente.cdFazenda = cfQ;
+      if (descFazQ) existente.descFazenda = descFazQ;
+      var tsQ = parseDataHorarioSgpa(q.dtHrLocal);
+      if (tsQ) existente.tsEquipamento = tsQ;
+      atualizouConhecido = true;
+    }
+
+    if (atualizouConhecido) {
+      var agoraTs = Date.now();
+      var lista = Array.from(mapaFrotaReal.values());
+      ultimaFrotaReal = lista;
+      ultimoTsReal = agoraTs;
+      ultimaSincroniaMapaTs = agoraTs;
+      if (lista.some(TrackerMod.ehCaminhaoVinhaca)) {
+        trackerReal.processarFrota(lista, agoraTs);
+      }
+      if (aberto && !modoSimulacao) renderizar();
+    }
+  }
+
+  function encerrarStreamDireto() {
+    if (streamRetryTimer) {
+      clearTimeout(streamRetryTimer);
+      streamRetryTimer = null;
+    }
+    var w = workerStream;
+    workerStream = null;
+    streamVivo = false;
+    streamTokenAtual = '';
+    if (w) {
+      try { w.postMessage({ type: 'fechar' }); } catch (_e) {}
+      try { w.terminate(); } catch (_e) {}
+    }
+  }
+
+  function iniciarStreamDireto(sess) {
+    if (!modoPaginaDedicada || typeof Worker === 'undefined') return;
+    var p = sess && sess.props ? sess.props : null;
+    if (!p || !p.token) return;
+    if (workerStream && streamTokenAtual === p.token) return;
+    encerrarStreamDireto();
+    var bu = Array.isArray(p.cdUnidadeRegional) && p.cdUnidadeRegional.length ? Number(p.cdUnidadeRegional[0]) || 1 : 1;
+    var cli = Number(p.cdCliente) || 204;
+    var url = MONITORAMENTO_STREAM_API + '/subscribe-live?buId=' + encodeURIComponent(bu) + '&language=pt-br';
+    try {
+      var w = new Worker('/alerts-stream.js');
+      workerStream = w;
+      streamTokenAtual = p.token;
+      w.onmessage = function (ev) {
+        if (w !== workerStream) return;
+        var m = (ev && ev.data) || {};
+        if (m.type === 'quadros') {
+          streamVivo = true;
+          processarQuadrosStreamVinhaca(m.itens);
+        } else if (m.type === 'estado') {
+          if (m.status === 'ao vivo') {
+            streamVivo = true;
+          } else if (m.status === 'erro' || m.status === 'fechado') {
+            streamVivo = false;
+            if (!streamRetryTimer && modoPaginaDedicada) {
+              streamRetryTimer = setTimeout(function () {
+                streamRetryTimer = null;
+                if (sessaoDireta) iniciarStreamDireto(sessaoDireta);
+              }, 30000);
+            }
+          }
+        }
+      };
+      w.onerror = function () {
+        if (w !== workerStream) return;
+        streamVivo = false;
+      };
+      w.postMessage({
+        type: 'abrir',
+        url: url,
+        token: p.token,
+        corpo: { cdCliente: [cli], cdUnidade: [bu] }
+      });
+    } catch (_err) {
+      streamVivo = false;
+    }
+  }
+
+  function buscarViaProxySgpa(rotaLimpa, tentarRenovar) {
     var headers = { accept: 'application/json' };
     if (typeof window !== 'undefined' && window.__APP_KEY) headers['x-app-key'] = String(window.__APP_KEY);
-    return fetchJsonTimeout(SESSION_ENDPOINT + '?acao=dados&rota=' + encodeURIComponent(rota), { method: 'GET', headers: headers, cache: 'no-store' }, 18000)
+    // Passa sempre a rota limpa (/estatistica/monitoramento) pois session.mjs anexa ?buId=...&language=pt-br
+    var caminho = String(rotaLimpa || '/estatistica/monitoramento').split('?')[0];
+    return fetchJsonTimeout(SESSION_ENDPOINT + '?acao=dados&rota=' + encodeURIComponent(caminho), { method: 'GET', headers: headers, cache: 'no-store' }, 18000)
       .then(function (r) {
         if (r.res.status === 401 && tentarRenovar) {
-          return obterSessaoDireta(true).then(function () { return buscarViaProxySgpa(rota, false); });
+          return obterSessaoDireta(true).then(function () { return buscarViaProxySgpa(caminho, false); });
         }
         if (!r.res.ok) throw new Error('proxy SGPA HTTP ' + r.res.status);
         if (r.json && r.json.erro) throw new Error(r.json.erro);
@@ -322,18 +522,21 @@
 
     buscaDiretaEmCurso = obterSessaoDireta(false)
       .then(function (sess) {
+        if (modoPaginaDedicada) iniciarStreamDireto(sess);
         var p = sess && sess.props ? sess.props : {};
         var bu = Array.isArray(p.cdUnidadeRegional) && p.cdUnidadeRegional.length ? p.cdUnidadeRegional[0] : 1;
-        var rota = '/estatistica/monitoramento?buId=' + encodeURIComponent(bu) + '&language=pt-br';
+        var rotaProxy = '/estatistica/monitoramento';
+        var rotaDireta = rotaProxy + '?buId=' + encodeURIComponent(bu) + '&language=pt-br';
         var api = String(p.urlSgpa || '').replace(/\/$/, '');
-        if (!api) return buscarViaProxySgpa(rota, true);
+        if (!api) return buscarViaProxySgpa(rotaProxy, true);
 
-        var url = api + rota;
+        var url = api + rotaDireta;
         var headers = { accept: 'application/json', locale: '1', 'X-Auth-Token': p.token || '' };
         return fetchJsonTimeout(url, { method: 'GET', headers: headers, cache: 'no-store' }, 16000)
           .then(function (r) {
             if (r.res.status === 401) {
               return obterSessaoDireta(true).then(function (nova) {
+                if (modoPaginaDedicada) iniciarStreamDireto(nova);
                 var np = nova && nova.props ? nova.props : {};
                 var nh = { accept: 'application/json', locale: '1', 'X-Auth-Token': np.token || '' };
                 return fetchJsonTimeout(url, { method: 'GET', headers: nh, cache: 'no-store' }, 16000)
@@ -348,9 +551,9 @@
             return r.json;
           })
           .catch(function (errDireto) {
-            // Fallback automático pelo proxy Netlify em caso de CORS/rede direta
+            // Fallback automático pelo proxy Netlify (rota limpa, sem duplicar buId/language)
             if (sess && sess.modo !== 'local') {
-              return buscarViaProxySgpa(rota, true);
+              return buscarViaProxySgpa(rotaProxy, true);
             }
             throw errDireto;
           });
@@ -359,6 +562,7 @@
         var linhas = Array.isArray(payload)
           ? payload
           : (payload && Array.isArray(payload.dados) ? payload.dados : (payload && Array.isArray(payload.data) ? payload.data : []));
+        totalLinhasSgpa = linhas.length;
         var relevantes = [];
         for (var i = 0; i < linhas.length; i += 1) {
           var normEq = normalizarLinhaSgpa(linhas[i]);
@@ -366,19 +570,20 @@
             relevantes.push(normEq);
           }
         }
+        var mesclados = mesclarListaNaFrotaReal(relevantes);
         var agoraTs = Date.now();
-        ultimaFrotaReal = relevantes;
+        ultimaFrotaReal = mesclados;
         ultimoTsReal = agoraTs;
         ultimaSincroniaMapaTs = agoraTs;
         origemTelemetria = 'sgpa';
         estadoTelemetriaDireta = 'ok';
         erroTelemetriaDireta = '';
-        if (relevantes.some(TrackerMod.ehCaminhaoVinhaca)) {
-          trackerReal.processarFrota(relevantes, agoraTs);
+        if (mesclados.some(TrackerMod.ehCaminhaoVinhaca)) {
+          trackerReal.processarFrota(mesclados, agoraTs);
         }
         try {
-          if (typeof localStorage !== 'undefined' && relevantes.length) {
-            localStorage.setItem(LIVE_STORAGE_KEY, JSON.stringify({ ts: agoraTs, lista: relevantes }));
+          if (typeof localStorage !== 'undefined' && mesclados.length) {
+            localStorage.setItem(LIVE_STORAGE_KEY, JSON.stringify({ ts: agoraTs, lista: mesclados }));
           }
         } catch (_e) { /* ignore */ }
         if (aberto && !modoSimulacao) renderizar();
@@ -412,6 +617,9 @@
           buscarTelemetriaSgpaDireta(false);
         }
       });
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('beforeunload', encerrarStreamDireto);
     }
   }
 
@@ -841,8 +1049,13 @@
         syncSub.textContent = '⏳ Conectando à telemetria real SGPA (Transporte de Vinhaça e Tratores T8)...';
       } else if (ultimaSincroniaMapaTs) {
         var atrasoSeg = Math.max(0, Math.round((Date.now() - ultimaSincroniaMapaTs) / 1000));
-        var fonteTxt = origemTelemetria === 'sgpa' ? 'Telemetria SGPA ao vivo' : 'Sincronizado com o mapa principal';
-        syncSub.textContent = '🟢 ' + fonteTxt + ' (há ' + atrasoSeg + 's) · ' + ativos.length + ' caminhões Vinhaça · ' + tratoresLista.length + ' Tratores T8';
+        var fonteTxt = origemTelemetria === 'sgpa'
+          ? (streamVivo ? 'Telemetria SGPA + GPS ao vivo' : 'Telemetria SGPA ao vivo')
+          : 'Sincronizado com o mapa principal';
+        var diagExtra = (ativos.length === 0 && totalLinhasSgpa > 0)
+          ? ' (SGPA retornou ' + totalLinhasSgpa + ' equip., 0 em Transporte de Vinhaça)'
+          : '';
+        syncSub.textContent = '🟢 ' + fonteTxt + ' (há ' + atrasoSeg + 's) · ' + ativos.length + ' caminhões Vinhaça · ' + tratoresLista.length + ' Tratores T8' + diagExtra;
       } else if (estadoTelemetriaDireta === 'erro') {
         syncSub.textContent = '⚠️ Telemetria SGPA: ' + (erroTelemetriaDireta || 'sem conexão') + ' · Clique em "🔄 Atualizar" ou mantenha o Monitoramento BP aberto';
       } else {
@@ -876,7 +1089,7 @@
     var descarregandoLista = ativos.filter(function (c) { return c.fase === F.DESCARREGANDO; });
     var pistaVolta = ativos.filter(function (c) { return c.fase === F.VOLTA_VAZIO; });
 
-    // Agrupamento organizado dos caminhões no Pátio da Usina (Chuva / Ag. Sequência / Manutenção / Outras)
+    // Agrupamento organizado dos caminhões no Pátio da Usina (Chuva / Ag. Sequência / Manutenção / Pátio 995 · Lavagem · Offline)
     var usinaChuva = [];
     var usinaSeq = [];
     var usinaManut = [];
@@ -921,7 +1134,7 @@
         '  <div class="vh-load-info">',
         '    <div class="vh-load-title">🧪 CARREGANDO NA BASE FUNDO 14 — Frota ' + esc(c.numero) + (alerta ? ' · ⚠️ EXCEDEU 40 MIN' : '') + '</div>',
         '    ' + renderizarMotoristaPill(c.operador, true),
-        '    <div class="vh-load-meta">' + esc(c.operacao || '800 - ABAST VINHACA BASE') + ' · Tanque: ' + calcularNivelTanque(c) + '%</div>',
+        '    <div class="vh-load-meta">' + esc(c.operacao || '800 - CARREG.VINHACA') + ' · Tanque: ' + calcularNivelTanque(c) + '%</div>',
         '    <div class="vh-load-bar"><div class="vh-load-bar-fill" style="width:' + pct.toFixed(1) + '%"></div></div>',
         '  </div>',
         '</div>'
@@ -947,7 +1160,7 @@
     });
     overlayEl.querySelector('#vh-loading-popups').innerHTML = popupsHtml.join('');
 
-    // 3) FAIXA SUPERIOR ESQUERDA: Usina de Açúcar & Álcool (Fundo 25) — Organizada por Baias (Chuva · Ag. Sequência · Manutenção · Outras)
+    // 3) FAIXA SUPERIOR ESQUERDA: Usina de Açúcar & Álcool (Fundo 25) — Organizada por Baias (Chuva · Ag. Sequência · Manutenção · Pátio 995)
     var usinaPanel = overlayEl.querySelector('#vh-usina-panel');
     var usinaBadge = overlayEl.querySelector('#vh-usina-status-badge');
     usinaPanel.classList.toggle('chovendo', chovendoNaUsina);
@@ -973,7 +1186,7 @@
         '  <span class="vh-usina-chip chuva' + (usinaChuva.length ? ' ativo' : '') + '">🌧️ Chuva <b>' + usinaChuva.length + '</b></span>',
         '  <span class="vh-usina-chip seq' + (usinaSeq.length ? ' ativo' : '') + '">⏸️ Ag. Sequência <b>' + usinaSeq.length + '</b></span>',
         '  <span class="vh-usina-chip manut' + (usinaManut.length ? ' ativo' : '') + '">🔧 Manutenção <b>' + usinaManut.length + '</b></span>',
-        (usinaOutras.length ? '  <span class="vh-usina-chip outras ativo">🏭 Outras / Offline <b>' + usinaOutras.length + '</b></span>' : ''),
+        (usinaOutras.length ? '  <span class="vh-usina-chip outras ativo">🏭 Pátio Usina (995) <b>' + usinaOutras.length + '</b></span>' : ''),
         '</div>'
       ].join('');
 
@@ -981,7 +1194,7 @@
         { chave: 'chuva', titulo: '🌧️ Baia Chuva (902)', cls: 'bay-chuva', cardCls: 'chuva', lista: usinaChuva },
         { chave: 'seq', titulo: '⏸️ Baia Aguardando Sequência (964)', cls: 'bay-sequencia', cardCls: 'sequencia', lista: usinaSeq },
         { chave: 'manut', titulo: '🔧 Baia Manutenção / Oficina (986 · 903 · 938)', cls: 'bay-manutencao', cardCls: 'manutencao', lista: usinaManut },
-        { chave: 'outras', titulo: '🏭 Pátio Usina · Outras Paradas / Offline', cls: 'bay-outras', cardCls: '', lista: usinaOutras }
+        { chave: 'outras', titulo: '🏭 Baia Pátio Usina (995 · Lavagem · Offline)', cls: 'bay-outras', cardCls: '', lista: usinaOutras }
       ];
 
       var baiasHtml = baias
@@ -1395,16 +1608,17 @@
         relevantes.push(compactarEquipamento(eq));
       }
     }
-    ultimaFrotaReal = relevantes;
-    var temVinhaca = relevantes.some(TrackerMod.ehCaminhaoVinhaca);
+    var mesclados = mesclarListaNaFrotaReal(relevantes);
+    ultimaFrotaReal = mesclados;
+    var temVinhaca = mesclados.some(TrackerMod.ehCaminhaoVinhaca);
     if (temVinhaca) {
       origemTelemetria = origemTelemetria || 'mapa';
       estadoTelemetriaDireta = 'ok';
       erroTelemetriaDireta = '';
-      trackerReal.processarFrota(relevantes, ultimoTsReal);
+      trackerReal.processarFrota(mesclados, ultimoTsReal);
     }
     if (!modoPaginaDedicada) {
-      transmitirFrotaAoVivo(relevantes, ultimoTsReal);
+      transmitirFrotaAoVivo(mesclados, ultimoTsReal);
     }
     if (aberto && !modoSimulacao) renderizar();
   }

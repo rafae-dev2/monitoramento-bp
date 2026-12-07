@@ -405,6 +405,7 @@
 
   const frota = new Map(); // cdEquipamento => leitura consolidada
   const frotaVinhaca = new Map(); // espelho sem filtros de frente/grupo exclusivo para o Monitoramento Vinhaça 3D
+  const geoPorEquipamento = new Map(); // cache de GPS (geohash/lat/lon) de todos os quadros para nunca perder posição de veículos parados/offline
   const estados = new Map(); // "equipamento|regra" => máquina de estados
   const ativos = new Map(); // chave => alerta exibido (somente alertas realmente em curso)
   const encerradosRecentes = new Map(); // chave => alerta recém-normalizado (evidência visual de 5 min)
@@ -1677,8 +1678,27 @@
     return e;
   }
 
+  function extrairCoordNum(v) {
+    if (v === null || v === undefined || v === '') return null;
+    const n = Number(String(v).replace(',', '.').trim());
+    return Number.isFinite(n) && n !== 0 ? n : null;
+  }
+
   function capturarRegistroVinhaca(id, reg, origem) {
-    if (!id || !reg || typeof window === 'undefined' || !window.MonitoramentoVinhacaTracker) return;
+    if (!id || !reg) return;
+    const hReg = reg.geohash != null ? String(reg.geohash).trim().toLowerCase() : '';
+    const latReg = extrairCoordNum(reg.vlLatitude ?? reg.nrLatitude ?? reg.latitude ?? reg.lat);
+    const lonReg = extrairCoordNum(reg.vlLongitude ?? reg.nrLongitude ?? reg.longitude ?? reg.lng ?? reg.lon);
+    if (hReg || (latReg !== null && lonReg !== null)) {
+      const geoAnt = geoPorEquipamento.get(id) || {};
+      geoPorEquipamento.set(id, {
+        geohash: hReg || geoAnt.geohash || '',
+        lat: latReg !== null ? latReg : (geoAnt.lat ?? null),
+        lon: lonReg !== null ? lonReg : (geoAnt.lon ?? null),
+        vistoEm: agora(),
+      });
+    }
+    if (typeof window === 'undefined' || !window.MonitoramentoVinhacaTracker) return;
     const vt = window.MonitoramentoVinhacaTracker;
     const anterior = frotaVinhaca.get(id) || {};
     const p = reg.descEquipamento ? partirEquipamento(reg.descEquipamento, id) : { numero: anterior.numero || String(id), nome: anterior.nome || '' };
@@ -1700,6 +1720,8 @@
       frotaVinhaca.delete(id);
       return;
     }
+    const geoCache = geoPorEquipamento.get(id) || {};
+    const frotaExist = frota.get(id) || {};
     const v = Object.assign({
       id,
       numero: candidato.numero,
@@ -1722,6 +1744,8 @@
       cdFazenda: '',
       descFazenda: '',
       local: '',
+      lat: null,
+      lon: null,
       geohash: '',
       tsEquipamento: 0,
       vistoEm: 0,
@@ -1763,9 +1787,17 @@
     }
     const ts = timestampEquipamento(reg.dtHrLocal);
     if (ts) v.tsEquipamento = ts;
-    if (Object.prototype.hasOwnProperty.call(reg, 'geohash')) {
-      const h = String(reg.geohash || '').trim().toLowerCase();
-      if (h) v.geohash = h;
+    if (latReg !== null && lonReg !== null) {
+      v.lat = latReg;
+      v.lon = lonReg;
+    } else if ((v.lat == null || v.lon == null) && geoCache.lat != null && geoCache.lon != null) {
+      v.lat = geoCache.lat;
+      v.lon = geoCache.lon;
+    }
+    if (hReg) {
+      v.geohash = hReg;
+    } else if (!v.geohash) {
+      v.geohash = geoCache.geohash || frotaExist.geohash || '';
     }
     v.vistoEm = agora();
     frotaVinhaca.set(id, v);
@@ -1855,8 +1887,10 @@
     estado.gruposEquipamento = [...gruposSet].filter(Boolean).sort();
     // largura de banda/limite de requisições: só guarda o que a unidade tem hoje
     const corte = agora() - 30 * 60000;
+    const corteGeo = agora() - 6 * 3600 * 1000;
     for (const [id, e] of frota) if (e.vistoEm < corte && !ativos.has(id + '|velocidade')) frota.delete(id);
     for (const [id, v] of frotaVinhaca) if (v.vistoEm < corte) frotaVinhaca.delete(id);
+    for (const [id, g] of geoPorEquipamento) if ((g.vistoEm || 0) < corteGeo) geoPorEquipamento.delete(id);
     if (typeof window !== 'undefined' && window.MonitoramentoVinhacaUI && typeof window.MonitoramentoVinhacaUI.atualizarFrota === 'function') {
       try { window.MonitoramentoVinhacaUI.atualizarFrota(frotaVinhaca.size ? frotaVinhaca : frota, agora()); } catch {}
     }
