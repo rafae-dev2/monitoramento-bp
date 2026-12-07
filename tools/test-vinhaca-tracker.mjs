@@ -234,32 +234,41 @@ test('motorista (formatarNomeMotorista) e baias organizadas da Usina (Chuva 902 
   assert.equal(byNum['4609'].apontamentoParada.categoriaUsina, 'ag_sequencia');
   assert.equal(byNum['4609'].operador, 'Fabio Souza');
 
-  assert.equal(byNum['4612'].fase, 'na_usina');
-  assert.equal(byNum['4612'].apontamentoParada.categoriaUsina, 'manutencao');
+  // Manutenção na Usina entra automaticamente na Oficina Mecânica (oficina_usina) sem alerta de fora da Usina
+  assert.equal(byNum['4612'].fase, 'oficina_usina');
+  assert.equal(byNum['4612'].emManutencao, true);
+  assert.equal(byNum['4612'].alertaManutencaoForaUsina, false);
   assert.equal(byNum['4612'].operador, 'Marcelo de Oliveira');
 
-  assert.equal(byNum['4613'].fase, 'na_usina');
-  assert.equal(byNum['4613'].apontamentoParada.categoriaUsina, 'manutencao');
+  assert.equal(byNum['4613'].fase, 'oficina_usina');
+  assert.equal(byNum['4613'].emManutencao, true);
+  assert.equal(byNum['4613'].alertaManutencaoForaUsina, false);
   assert.equal(byNum['4613'].operador, 'Pátio Oficina');
 
-  assert.equal(byNum['4614'].fase, 'na_usina');
-  assert.equal(byNum['4614'].apontamentoParada.categoriaUsina, 'manutencao');
+  assert.equal(byNum['4614'].fase, 'oficina_usina');
+  assert.equal(byNum['4614'].emManutencao, true);
+  assert.equal(byNum['4614'].alertaManutencaoForaUsina, false);
   assert.equal(byNum['4614'].operador, '');
 });
 
-test('simulador 3D cobre todas as 9 fases + 3 baias na Usina (Chuva, Ag. Sequência e Manutenção) + motoristas em toda a frota', () => {
+test('simulador 3D cobre todas as 11 fases (incl. Oficina 986, Lavador 929 e Alerta Manut. Fora da Usina) + motoristas em toda a frota', () => {
   const sim = trackerMod.criarSimulador();
   const inicial = sim.obterEstado();
-  assert.equal(inicial.ativos.length, 11);
+  assert.equal(inicial.ativos.length, 13);
   assert.deepEqual(inicial.tratores.map((t) => t.numero).sort(), ['32268', '32270', '32271']);
   assert.equal(inicial.tratores.every((t) => Boolean(t.operador)), true);
   assert.equal(inicial.ativos.every((c) => Boolean(c.operador)), true);
   const fasesIniciais = new Set(inicial.ativos.map((c) => c.fase));
-  assert.equal(fasesIniciais.size, 9, 'deve demonstrar todas as 9 fases simultaneamente');
+  assert.equal(fasesIniciais.size, 11, 'deve demonstrar todas as 11 fases simultaneamente');
   const usinaCats = new Set(inicial.ativos.filter((c) => c.fase === 'na_usina').map((c) => c.apontamentoParada.categoriaUsina));
-  assert.deepEqual([...usinaCats].sort(), ['ag_sequencia', 'chuva', 'manutencao']);
+  assert.deepEqual([...usinaCats].sort(), ['ag_sequencia', 'chuva']);
   assert.equal(inicial.ativos.find((c) => c.numero === '4608').offline, true);
+  assert.equal(inicial.ativos.find((c) => c.numero === '4612').fase, 'oficina_usina');
+  assert.equal(inicial.ativos.find((c) => c.numero === '4613').fase, 'lavagem');
+  assert.equal(inicial.ativos.find((c) => c.numero === '4614').fase, 'parado_roca');
+  assert.equal(inicial.ativos.find((c) => c.numero === '4614').alertaManutencaoForaUsina, true);
   assert.equal(inicial.ativos.find((c) => c.numero === '4616').fase, 'parado_roca');
+  assert.equal(inicial.ativos.find((c) => c.numero === '4616').alertaManutencaoForaUsina, false);
   assert.equal(inicial.tratores.find((t) => t.numero === '32270').emChuva, true);
   assert.ok(inicial.historicoPosto.length >= 1, 'deve demonstrar passagem registrada no posto 906');
   for (let i = 0; i < 60; i += 1) sim.avancar(60);
@@ -306,13 +315,13 @@ test('17 cercas GPS oficiais da Usina Branco Peres e Base Fundo 14: sobrepõem c
       cdFazenda: '14', operacao: '908 - AGUARD CARREG.', velocidade: 0, motor: false, atraso: 5,
       lat: -21.490553, lon: -51.031211,
     },
-    // 4612: dentro da cerca Oficina/Manutenção 1 (id 1, 986) sem operação explícita -> DEVE cair na baia Manutenção da Usina!
+    // 4612: dentro da cerca Oficina/Manutenção 1 (id 1, 986) sem operação explícita -> DEVE entrar na Oficina Mecânica (oficina_usina)!
     {
       id: 'VN-4612', numero: '4612', grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
       cdFazenda: '0', operacao: '953 - SEM APONTAMENTO', velocidade: 0, motor: false, atraso: 10,
       lat: -21.4911634, lon: -51.0290857,
     },
-    // 4613: dentro da cerca Lavagem (id 10, 929) -> NA_USINA / Lavagem!
+    // 4613: dentro da cerca Lavagem (id 10, 929) -> DEVE entrar no Lavador (lavagem)!
     {
       id: 'VN-4613', numero: '4613', grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
       cdFazenda: '0', operacao: '', velocidade: 0, motor: false, atraso: 10,
@@ -355,10 +364,10 @@ test('17 cercas GPS oficiais da Usina Branco Peres e Base Fundo 14: sobrepõem c
   assert.ok(byNum['4609'].localAtual.includes('Usina'), 'localAtual na Usina não deve mostrar Fundo 177 antigo');
 
   assert.equal(byNum['4610'].fase, 'na_usina', 'cerca GPS Usina deve sobrepor cdFazenda stale 14');
-  assert.equal(byNum['4612'].fase, 'na_usina');
-  assert.equal(byNum['4612'].apontamentoParada.categoriaUsina, 'manutencao', 'cerca 986 Oficina deve classificar na baia Manutenção');
-  assert.equal(byNum['4613'].fase, 'na_usina');
-  assert.equal(byNum['4613'].apontamentoParada.tipo, 'lavagem');
+  assert.equal(byNum['4612'].fase, 'oficina_usina', 'cerca 986 Oficina deve rotear automaticamente para Oficina Mecânica');
+  assert.equal(byNum['4612'].alertaManutencaoForaUsina, false);
+  assert.equal(byNum['4613'].fase, 'lavagem', 'cerca 929 Lavagem deve rotear automaticamente para o Lavador');
+  assert.equal(byNum['4613'].emLavagem, true);
 
   assert.equal(byNum['4614'].fase, 'posto_combustivel');
   assert.equal(byNum['4614'].postoAtual.codigo, '901');
@@ -366,5 +375,91 @@ test('17 cercas GPS oficiais da Usina Branco Peres e Base Fundo 14: sobrepõem c
   assert.equal(byNum['4615'].fase, 'carregando');
   assert.equal(byNum['4617'].fase, 'aguardando_carregamento');
   assert.equal(byNum['4616'].fase, 'parado_roca');
+  assert.equal(byNum['4616'].alertaManutencaoForaUsina, false);
 });
+
+test('Lavagem (929) entra no Lavador + registra histórico; Manutenção na Usina entra na Oficina; Manutenção FORA DA USINA dispara alerta acima da frota (caminhões e T8)', () => {
+  const tracker = trackerMod.criarTracker({ persistir: false });
+  let t = 1_765_070_000_000;
+
+  const camLav = {
+    id: 'VN-4613', numero: '4613', grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
+    cdFazenda: '25', operacao: '929 - LAVAGEM', velocidade: 0, motor: false, atraso: 10,
+    descFuncionario: '31004444 - THIAGO RIBEIRO',
+  };
+  const camOficinaOff = {
+    id: 'VN-4612', numero: '4612', grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
+    cdFazenda: '25', operacao: '986 - EQUIP MANUT', velocidade: 0, motor: false, atraso: 5400,
+    descFuncionario: '31009998 - PÁTIO OFICINA',
+  };
+  const camManutRoca = {
+    id: 'VN-4614', numero: '4614', grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
+    cdFazenda: '177', descFazenda: 'Fazenda Boa Esperança',
+    operacao: '986 - EQUIP MANUT', velocidade: 0, motor: false, atraso: 30,
+    lat: -21.548, lon: -51.098, descFuncionario: '31005555 - SERGIO NOGUEIRA',
+  };
+  const camManutBase14 = {
+    id: 'VN-4615', numero: '4615', grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
+    cdFazenda: '14', descFazenda: 'Base Fundo 14',
+    operacao: '903 - Manutenção Corretiva Op.', velocidade: 0, motor: false, atraso: 15,
+    lat: -21.48085, lon: -51.030309, descFuncionario: '31006666 - CARLOS HENRIQUE',
+  };
+  const t8ManutRoca = {
+    id: 'TR-32268', numero: '32268', tipo: 'TRATOR DE PNEU',
+    cdFazenda: '177', descFazenda: 'Fazenda Boa Esperança',
+    operacao: '986 - EQUIP MANUT', velocidade: 0, motor: false, atraso: 20,
+    lat: -21.5485, lon: -51.0985, descFuncionario: '31007777 - JOAO BATISTA',
+  };
+  const t8ManutUsina = {
+    id: 'TR-32271', numero: '32271', tipo: 'TRATOR DE PNEU',
+    cdFazenda: '25', descFazenda: 'USINA',
+    operacao: '986 - EQUIP MANUT', velocidade: 0, motor: false, atraso: 20,
+    lat: -21.4911634, lon: -51.0290857, descFuncionario: '31008888 - PAULO SERGIO',
+  };
+
+  let res = tracker.processarFrota([camLav, camOficinaOff, camManutRoca, camManutBase14, t8ManutRoca, t8ManutUsina], t);
+  let byNum = Object.fromEntries(res.ativos.map((c) => [c.numero, c]));
+
+  // 4613 apontou 929 -> entra automaticamente no Lavador
+  assert.equal(byNum['4613'].fase, 'lavagem');
+  assert.equal(byNum['4613'].emLavagem, true);
+  assert.equal(byNum['4613'].alertaManutencaoForaUsina, false);
+
+  // 4612 apontou 986 na Usina (mesmo offline chave geral) -> entra na Oficina Mecânica sem alerta externo
+  assert.equal(byNum['4612'].fase, 'oficina_usina');
+  assert.equal(byNum['4612'].offline, true);
+  assert.equal(byNum['4612'].alertaManutencaoForaUsina, false);
+
+  // 4614 apontou 986 na Roça (Fundo 177) -> NÃO entra na Oficina da Usina e sobe alertaManutencaoForaUsina!
+  assert.equal(byNum['4614'].fase, 'parado_roca');
+  assert.equal(byNum['4614'].emManutencao, true);
+  assert.equal(byNum['4614'].alertaManutencaoForaUsina, true);
+  assert.ok(byNum['4614'].alertaManutencaoLocal.includes('177'));
+
+  // 4615 apontou 903 na Base Fundo 14 (fora da Usina) -> permanece na Base 14 com alertaManutencaoForaUsina!
+  assert.equal(byNum['4615'].fase, 'aguardando_carregamento');
+  assert.equal(byNum['4615'].emManutencao, true);
+  assert.equal(byNum['4615'].alertaManutencaoForaUsina, true);
+
+  // Trator T8 32268 em manutenção na roça -> alertaManutencaoForaUsina=true; T8 32271 na Usina -> false
+  const r32268 = trackerMod.resumirTrator(t8ManutRoca, t);
+  const r32271 = trackerMod.resumirTrator(t8ManutUsina, t);
+  assert.equal(r32268.emManutencao, true);
+  assert.equal(r32268.alertaManutencaoForaUsina, true);
+  assert.equal(r32271.emManutencao, true);
+  assert.equal(r32271.alertaManutencaoForaUsina, false);
+
+  // 12 min depois, 4613 termina lavagem e vai carregar na Base 14 -> registra passagem no historicoLavador!
+  t += 12 * 60_000;
+  res = tracker.processarFrota([
+    { ...camLav, cdFazenda: '14', operacao: '800 - CARREG.VINHACA', lat: -21.4806231, lon: -51.0311769 },
+    camOficinaOff, camManutRoca, camManutBase14,
+  ], t);
+  byNum = Object.fromEntries(res.ativos.map((c) => [c.numero, c]));
+  assert.equal(byNum['4613'].fase, 'carregando');
+  assert.ok(byNum['4613'].passouLavador);
+  assert.equal(res.historicoLavador.length, 1);
+  assert.equal(res.historicoLavador[0].numero, '4613');
+});
+
 

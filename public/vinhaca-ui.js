@@ -646,8 +646,8 @@
       '  <div class="vh-title-wrap">',
       '    <span id="vh-modo-badge" class="vh-badge-live"><span class="vh-dot"></span><span id="vh-modo-txt">AO VIVO · SGPA</span></span>',
       '    <div>',
-      '      <h1 class="vh-title">🧪 Monitoramento Vinhaça 3D · Usina · Base 14 · Scania 9 Eixos &amp; T8</h1>',
-      '      <p class="vh-sub" id="vh-sync-sub">Usina Açúcar &amp; Álcool (Fundo 25 · Chuva/Ag. Sequência/Manutenção · Posto 901-906) ↔ Base 14 ↔ Rodovia ↔ Roça</p>',
+      '      <h1 class="vh-title">🧪 Monitoramento Vinhaça 3D · Usina · Oficina · Lavador · Base 14 · Scania &amp; T8</h1>',
+      '      <p class="vh-sub" id="vh-sync-sub">Usina Açúcar &amp; Álcool (Fundo 25 · Oficina 986 · Lavador 929 · Posto 901/906) ↔ Base 14 ↔ Rodovia ↔ Roça</p>',
       '    </div>',
       '  </div>',
       '  <div class="vh-controls">',
@@ -667,7 +667,7 @@
       '    <span id="vh-tratores-detectados">Tratores T8 online: —</span>',
       '  </div>',
       '  <div class="vh-loading-popups" id="vh-loading-popups"></div>',
-      '  <!-- FAIXA 1: COMPLEXO USINA DE CANA-DE-AÇÚCAR (FUNDO 25) + POSTO DE COMBUSTÍVEL / LUBRIFICAÇÃO (901/906) -->',
+      '  <!-- FAIXA 1: COMPLEXO INDUSTRIAL USINA (FUNDO 25) · PÁTIO + OFICINA 986 + LAVADOR 929 + POSTO 901/906 -->',
       '  <div class="vh-usina-complex">',
       '    <section class="vh-usina-panel" id="vh-usina-panel">',
       '      <div class="vh-rain-layer" aria-hidden="true"></div>',
@@ -688,26 +688,58 @@
       '          </div>',
       '        </div>',
       '        <div class="vh-usina-yard">',
-      '          <div class="vh-wait-head"><span>🚛 Caminhões na Usina (Fundo 25 · Apontamento Atual)</span><span id="vh-usina-count">0</span></div>',
+      '          <div class="vh-wait-head"><span>🚛 Pátio da Usina (Chuva · Ag. Sequência · Pátio 995)</span><span id="vh-usina-count">0</span></div>',
       '          <div class="vh-usina-trucks" id="vh-usina-trucks"></div>',
       '        </div>',
       '      </div>',
       '    </section>',
-      '    <section class="vh-posto-panel" id="vh-posto-panel">',
-      '      <div class="vh-zone-header">',
-      '        <span class="vh-zone-title">⛽ Posto de Combustível &amp; Lubrificação (901 / 906)</span>',
-      '        <span class="vh-zone-badge" id="vh-posto-badge">BAIA LIVRE</span>',
-      '      </div>',
-      '      <div id="vh-posto-hud-slot"></div>',
-      '      <div class="vh-posto-scene">',
-      '        <img class="vh-posto-img" src="assets/vinhaca/posto-combustivel.webp" alt="Posto de Combustível e Lubrificação da Usina 3D">',
-      '        <div id="vh-posto-truck-container"></div>',
-      '      </div>',
-      '      <div>',
-      '        <div class="vh-wait-head" style="margin-bottom:5px;"><span>📋 Passaram no Posto (901 / 906) no Turno</span><span id="vh-posto-log-count">0</span></div>',
-      '        <div class="vh-posto-log" id="vh-posto-log"></div>',
-      '      </div>',
-      '    </section>',
+      '    <div class="vh-usina-stations-grid">',
+      '      <section class="vh-oficina-panel" id="vh-oficina-panel">',
+      '        <div class="vh-zone-header">',
+      '          <span class="vh-zone-title">🔧 Oficina Mecânica da Usina (986 · 903 · 938)</span>',
+      '          <span class="vh-zone-badge" id="vh-oficina-badge">BAIA LIVRE</span>',
+      '        </div>',
+      '        <div id="vh-oficina-hud-slot"></div>',
+      '        <div class="vh-station-scene vh-oficina-scene">',
+      '          <img class="vh-station-img" src="assets/vinhaca/oficina-usina.webp" alt="Oficina Mecânica da Usina 3D">',
+      '          <div id="vh-oficina-truck-container"></div>',
+      '        </div>',
+      '        <div>',
+      '          <div class="vh-wait-head" style="margin-bottom:5px;"><span>🔧 Em Manutenção na Oficina</span><span id="vh-oficina-count">0</span></div>',
+      '          <div class="vh-station-log" id="vh-oficina-list"></div>',
+      '        </div>',
+      '      </section>',
+      '      <section class="vh-lavador-panel" id="vh-lavador-panel">',
+      '        <div class="vh-zone-header">',
+      '          <span class="vh-zone-title">🚿 Lavador da Usina (929)</span>',
+      '          <span class="vh-zone-badge" id="vh-lavador-badge">BAIA LIVRE</span>',
+      '        </div>',
+      '        <div id="vh-lavador-hud-slot"></div>',
+      '        <div class="vh-station-scene vh-lavador-scene">',
+      '          <img class="vh-station-img" src="assets/vinhaca/lavador-usina.webp" alt="Lavador de Caminhões da Usina 3D">',
+      '          <div id="vh-lavador-truck-container"></div>',
+      '        </div>',
+      '        <div>',
+      '          <div class="vh-wait-head" style="margin-bottom:5px;"><span>📋 Passaram no Lavador (929) no Turno</span><span id="vh-lavador-log-count">0</span></div>',
+      '          <div class="vh-station-log" id="vh-lavador-log"></div>',
+      '        </div>',
+      '      </section>',
+      '      <section class="vh-posto-panel" id="vh-posto-panel">',
+      '        <div class="vh-zone-header">',
+      '          <span class="vh-zone-title">⛽ Posto de Combustível &amp; Lubrificação (901 / 906)</span>',
+      '          <span class="vh-zone-badge" id="vh-posto-badge">BAIA LIVRE</span>',
+      '        </div>',
+      '        <div id="vh-posto-hud-slot"></div>',
+      '        <div class="vh-posto-scene">',
+      '          <img class="vh-posto-img" src="assets/vinhaca/posto-combustivel.webp" alt="Posto de Combustível e Lubrificação da Usina 3D">',
+      '          <div id="vh-posto-truck-container"></div>',
+      '        </div>',
+      '        <div>',
+      '          <div class="vh-wait-head" style="margin-bottom:5px;"><span>📋 Passaram no Posto (901 / 906) no Turno</span><span id="vh-posto-log-count">0</span></div>',
+      '          <div class="vh-posto-log" id="vh-posto-log"></div>',
+      '        </div>',
+      '      </section>',
+      '    </div>',
       '  </div>',
       '  <!-- FAIXA 2: CIRCUITO PRODUTIVO 3D (BASE FUNDO 14 ↔ RODOVIA ↔ ROÇA / TRATOR AZUL T8) -->',
       '  <div class="vh-world">',
@@ -861,6 +893,7 @@
       ativos: trackerReal.obterAtivos(agora),
       historico: trackerReal.obterHistorico(),
       historicoPosto: trackerReal.obterHistoricoPosto(),
+      historicoLavador: trackerReal.obterHistoricoLavador ? trackerReal.obterHistoricoLavador() : [],
       tratores: ultimaFrotaReal.filter(TrackerMod.ehTratorVinhaca).map(function (t) {
         return TrackerMod.resumirTrator(t, agora);
       })
@@ -888,7 +921,13 @@
 
   function calcularNivelTanque(c) {
     var F = TrackerMod.FASES;
-    if (c.fase === F.AGUARDANDO_CARREGAMENTO || c.fase === F.NA_USINA || c.fase === F.POSTO_COMBUSTIVEL) return 8;
+    if (
+      c.fase === F.AGUARDANDO_CARREGAMENTO ||
+      c.fase === F.NA_USINA ||
+      c.fase === F.POSTO_COMBUSTIVEL ||
+      c.fase === F.LAVAGEM ||
+      c.fase === F.OFICINA_USINA
+    ) return 8;
     if (c.fase === F.CARREGANDO) return Math.round(10 + (c.progressoFase || 0.5) * 90);
     if (c.fase === F.IDA_CARREGADO || c.fase === F.AGUARDANDO_DESCARREGAMENTO) return 100;
     if (c.fase === F.DESCARREGANDO) return Math.round(Math.max(8, 100 - (c.progressoFase || 0.5) * 92));
@@ -913,10 +952,38 @@
       '</div>';
   }
 
+  function renderizarAlertaManutencaoTopo(c) {
+    if (!c || !c.alertaManutencaoForaUsina) return '';
+    var local = c.alertaManutencaoLocal || c.fundoDestino || c.localAtual || c.local || 'Fora da Usina';
+    return '<div class="vh-maint-alert-banner" role="alert" title="Equipamento apontou manutenção fora da Usina (' + esc(local) + ')">' +
+      '<span class="vh-maint-siren" aria-hidden="true">🚨</span>' +
+      '<span class="vh-maint-alert-txt">ALERTA MANUTENÇÃO · FORA DA USINA</span>' +
+      '</div>';
+  }
+
   function montarTagsHud(c) {
     var tv = c.temposVivos || c.tempos || {};
     var F = TrackerMod.FASES;
     var tags = [];
+    if (c.alertaManutencaoForaUsina) {
+      var apM = c.apontamentoParada || {};
+      tags.push('<span class="vh-tag manut-alerta">🔧 ' + esc(apM.rotulo || c.operacao || '986 - Equip. Manutenção') + '</span>');
+    }
+    if (c.fase === F.OFICINA_USINA) {
+      var apO = c.apontamentoParada || {};
+      tags.push('<span class="vh-tag oficina">🔧 ' + esc(apO.rotulo || c.operacao || 'Manutenção') + ' · ' + esc(TrackerMod.formatarCronometro(tv.oficina_usina || 0)) + '</span>');
+      if (c.offline) {
+        tags.push('<span class="vh-tag offline">🔌 Off' + (c.atrasoSeg >= 60 ? ' (' + esc(TrackerMod.formatarMin(c.atrasoSeg * 1000)) + ')' : '') + '</span>');
+      }
+    }
+    if (c.fase === F.LAVAGEM) {
+      tags.push('<span class="vh-tag lavagem">🚿 Lavando (929) · ' + esc(TrackerMod.formatarCronometro(tv.lavagem || 0)) + '</span>');
+      if (c.offline) {
+        tags.push('<span class="vh-tag offline">🔌 Off' + (c.atrasoSeg >= 60 ? ' (' + esc(TrackerMod.formatarMin(c.atrasoSeg * 1000)) + ')' : '') + '</span>');
+      }
+    } else if (c.passouLavador) {
+      tags.push('<span class="vh-tag lavagem">🚿 Lavou (929 · ' + esc(TrackerMod.formatarMin(c.passouLavador.duracaoMs || tv.lavagem)) + ')</span>');
+    }
     if (c.fase === F.POSTO_COMBUSTIVEL && c.postoAtual) {
       tags.push('<span class="vh-tag posto">' + esc(c.postoAtual.rotulo) + ' · ' + esc(TrackerMod.formatarCronometro(tv.posto_combustivel || 0)) + '</span>');
     } else if (c.passouPosto) {
@@ -949,10 +1016,10 @@
         : '💧 Desc: ' + TrackerMod.formatarMin(tv.descarregando);
       tags.push('<span class="vh-tag trator">' + esc(lblDesc) + '</span>');
     }
-    if (c.fundoDestino) {
+    if (c.fundoDestino && c.fase !== F.OFICINA_USINA && c.fase !== F.LAVAGEM) {
       tags.push('<span class="vh-tag trator">🌾 ' + esc(c.fundoDestino) + '</span>');
     }
-    if (c.tratorFrota) {
+    if (c.tratorFrota && c.fase !== F.OFICINA_USINA && c.fase !== F.LAVAGEM) {
       tags.push('<span class="vh-tag trator">🚜 T8 ' + esc(c.tratorFrota) + '</span>');
     }
     if (tv.volta_vazio > 0) {
@@ -967,7 +1034,8 @@
   function renderizarHudBubble(c, compacto) {
     var velTxt = c.velocidade > 0 ? c.velocidade + ' km/h' : (c.metaFase ? c.metaFase.curto : '');
     return [
-      '<div class="vh-hud-bubble fase-' + esc(c.fase) + (compacto ? ' compact' : '') + '">',
+      renderizarAlertaManutencaoTopo(c),
+      '<div class="vh-hud-bubble fase-' + esc(c.fase) + (c.alertaManutencaoForaUsina ? ' manut-alerta' : '') + (compacto ? ' compact' : '') + '">',
       '  <div class="vh-hud-top">',
       '    <span class="vh-hud-frota">Frota ' + esc(c.numero) + ' · Ciclo #' + esc(c.cicloNumero || 1) + '</span>',
       '    <span class="vh-hud-vel">' + esc(velTxt) + '</span>',
@@ -1036,6 +1104,7 @@
     var ativos = dados.ativos || [];
     var historico = dados.historico || [];
     var historicoPosto = dados.historicoPosto || [];
+    var historicoLavador = dados.historicoLavador || [];
     var tratoresLista = dados.tratores || [];
     var F = TrackerMod.FASES;
 
@@ -1069,6 +1138,8 @@
         var t8Resumo = tratoresLista.map(function (t) {
           var numT = t.numero || t.id;
           var flags = [];
+          if (t.alertaManutencaoForaUsina) flags.push('🚨Manut');
+          else if (t.emManutencao) flags.push('🔧');
           if (t.emChuva) flags.push('🌧️');
           if (t.offline) flags.push('🔌Off');
           return numT + (flags.length ? ' (' + flags.join(' ') + ')' : '');
@@ -1080,6 +1151,8 @@
     }
 
     var naUsinaLista = ativos.filter(function (c) { return c.fase === F.NA_USINA; });
+    var oficinaLista = ativos.filter(function (c) { return c.fase === F.OFICINA_USINA; });
+    var lavadorLista = ativos.filter(function (c) { return c.fase === F.LAVAGEM; });
     var noPostoLista = ativos.filter(function (c) { return c.fase === F.POSTO_COMBUSTIVEL; });
     var filaBase = ativos.filter(function (c) { return c.fase === F.AGUARDANDO_CARREGAMENTO; });
     var carregandoLista = ativos.filter(function (c) { return c.fase === F.CARREGANDO; });
@@ -1089,7 +1162,11 @@
     var descarregandoLista = ativos.filter(function (c) { return c.fase === F.DESCARREGANDO; });
     var pistaVolta = ativos.filter(function (c) { return c.fase === F.VOLTA_VAZIO; });
 
-    // Agrupamento organizado dos caminhões no Pátio da Usina (Chuva / Ag. Sequência / Manutenção / Pátio 995 · Lavagem · Offline)
+    var alertasManutFora = ativos.filter(function (c) { return c.alertaManutencaoForaUsina; });
+    var t8AlertasManut = tratoresLista.filter(function (t) { return t.alertaManutencaoForaUsina; });
+    var totalAlertasManutFora = alertasManutFora.length + t8AlertasManut.length;
+
+    // Agrupamento organizado dos caminhões no Pátio da Usina (Chuva / Ag. Sequência / Pátio 995 · Offline)
     var usinaChuva = [];
     var usinaSeq = [];
     var usinaManut = [];
@@ -1114,21 +1191,53 @@
     // 1) KPIs
     overlayEl.querySelector('#vh-kpis').innerHTML = [
       '<div class="vh-kpi"><div class="vh-kpi-label">Frota Vinhaça</div><div class="vh-kpi-val">' + ativos.length + '</div></div>',
-      '<div class="vh-kpi"><div class="vh-kpi-label">Na Usina (Fundo 25)</div><div class="vh-kpi-val chuva">' + naUsinaLista.length + (chovendoNaUsina ? ' 🌧️' : '') + '</div></div>',
+      '<div class="vh-kpi"><div class="vh-kpi-label">Usina (Pátio / Ofic / Lav)</div><div class="vh-kpi-val chuva">' + naUsinaLista.length + ' / ' + oficinaLista.length + ' / ' + lavadorLista.length + (chovendoNaUsina ? ' 🌧️' : '') + '</div></div>',
       '<div class="vh-kpi"><div class="vh-kpi-label">Posto 901/906</div><div class="vh-kpi-val ouro">' + noPostoLista.length + '</div></div>',
       '<div class="vh-kpi"><div class="vh-kpi-label">Base 14 (Ag/Carreg)</div><div class="vh-kpi-val verde">' + filaBase.length + ' / ' + carregandoLista.length + '</div></div>',
       '<div class="vh-kpi"><div class="vh-kpi-label">Rodovia (Ida/Volta)</div><div class="vh-kpi-val azul">' + pistaIda.length + ' / ' + pistaVolta.length + '</div></div>',
-      '<div class="vh-kpi"><div class="vh-kpi-label">Roça (Chuva/Fila/Desc)</div><div class="vh-kpi-val ouro">' + paradoRocaLista.length + ' / ' + filaDescarga.length + ' / ' + descarregandoLista.length + '</div></div>',
-      '<div class="vh-kpi"><div class="vh-kpi-label">Ciclos Fechados</div><div class="vh-kpi-val verde">' + historico.length + '</div></div>',
-      '<div class="vh-kpi"><div class="vh-kpi-label">Média Ciclo</div><div class="vh-kpi-val">' + (mediaCicloMs ? esc(TrackerMod.formatarMin(mediaCicloMs)) : '—') + '</div></div>'
+      '<div class="vh-kpi"><div class="vh-kpi-label">Roça (Parado/Fila/Desc)</div><div class="vh-kpi-val ouro">' + paradoRocaLista.length + ' / ' + filaDescarga.length + ' / ' + descarregandoLista.length + '</div></div>',
+      '<div class="vh-kpi' + (totalAlertasManutFora > 0 ? ' kpi-alerta-manut' : '') + '"><div class="vh-kpi-label">Manut. Fora Usina</div><div class="vh-kpi-val ' + (totalAlertasManutFora > 0 ? 'vermelho' : 'verde') + '">' + (totalAlertasManutFora > 0 ? '🚨 ' + totalAlertasManutFora : '0') + '</div></div>',
+      '<div class="vh-kpi"><div class="vh-kpi-label">Ciclos / Média</div><div class="vh-kpi-val verde">' + historico.length + (mediaCicloMs ? ' · ' + esc(TrackerMod.formatarMin(mediaCicloMs)) : '') + '</div></div>'
     ].join('');
 
-    // 2) Pop-ups em tempo real (Carregamento Base 14 + Posto de Combustível/Lubrificação 901/906)
-    var popupsHtml = carregandoLista.map(function (c) {
+    // 2) Pop-ups em tempo real (1º Alertas Críticos de Manutenção Fora da Usina · 2º Carregamento Base 14 · 3º Posto 901/906)
+    var popupsHtml = [];
+
+    alertasManutFora.forEach(function (c) {
+      var msM = (c.temposVivos && (c.temposVivos[c.fase] || c.temposVivos.parado_roca)) || 0;
+      var apM = c.apontamentoParada || {};
+      var localM = c.alertaManutencaoLocal || c.fundoDestino || c.localAtual || 'Fora da Usina';
+      popupsHtml.push([
+        '<div class="vh-load-popup manut-externa" data-eq="' + esc(c.idEquipamento || c.numero) + '" role="alert" title="Clique para focar a frota em manutenção no mapa">',
+        '  <div class="vh-load-crono">🚨 ' + esc(TrackerMod.formatarCronometro(msM)) + '</div>',
+        '  <div class="vh-load-info">',
+        '    <div class="vh-load-title">🚨 ALERTA MANUTENÇÃO FORA DA USINA — Frota ' + esc(c.numero) + '</div>',
+        '    ' + renderizarMotoristaPill(c.operador, true),
+        '    <div class="vh-load-meta">🔧 ' + esc(apM.rotulo || c.operacao || '986 - Equip. em Manutenção') + ' · 📍 ' + esc(localM) + (c.offline ? ' · 🔌 Offline' : '') + '</div>',
+        '  </div>',
+        '</div>'
+      ].join(''));
+    });
+
+    t8AlertasManut.forEach(function (t) {
+      var apT = t.apontamento || {};
+      popupsHtml.push([
+        '<div class="vh-load-popup manut-externa" data-eq="' + esc(t.id || t.numero) + '" role="alert" title="Clique para focar o Trator T8 em manutenção no mapa">',
+        '  <div class="vh-load-crono">🚨 T8</div>',
+        '  <div class="vh-load-info">',
+        '    <div class="vh-load-title">🚨 ALERTA MANUTENÇÃO FORA DA USINA — Trator T8 ' + esc(t.numero) + '</div>',
+        '    ' + renderizarMotoristaPill(t.operador, true),
+        '    <div class="vh-load-meta">🔧 ' + esc(apT.rotulo || t.operacao || 'Equipamento em Manutenção') + ' · 📍 ' + esc(t.local || 'Campo') + (t.offline ? ' · 🔌 Offline' : '') + '</div>',
+        '  </div>',
+        '</div>'
+      ].join(''));
+    });
+
+    carregandoLista.forEach(function (c) {
       var ms = (c.temposVivos && c.temposVivos.carregando) || 0;
       var pct = Math.min(100, (ms / (TrackerMod.LIMITE_CARREGAMENTO_MIN * 60 * 1000)) * 100);
       var alerta = c.alertaCarregamento;
-      return [
+      popupsHtml.push([
         '<div class="vh-load-popup' + (alerta ? ' alerta' : '') + '">',
         '  <div class="vh-load-crono">' + esc(TrackerMod.formatarCronometro(ms)) + '</div>',
         '  <div class="vh-load-info">',
@@ -1138,7 +1247,7 @@
         '    <div class="vh-load-bar"><div class="vh-load-bar-fill" style="width:' + pct.toFixed(1) + '%"></div></div>',
         '  </div>',
         '</div>'
-      ].join('');
+      ].join(''));
     });
 
     noPostoLista.forEach(function (c) {
@@ -1160,19 +1269,22 @@
     });
     overlayEl.querySelector('#vh-loading-popups').innerHTML = popupsHtml.join('');
 
-    // 3) FAIXA SUPERIOR ESQUERDA: Usina de Açúcar & Álcool (Fundo 25) — Organizada por Baias (Chuva · Ag. Sequência · Manutenção · Pátio 995)
+    // 3) FAIXA SUPERIOR: Usina de Açúcar & Álcool (Fundo 25) — Pátio (Chuva · Ag. Sequência · Pátio 995)
     var usinaPanel = overlayEl.querySelector('#vh-usina-panel');
     var usinaBadge = overlayEl.querySelector('#vh-usina-status-badge');
     usinaPanel.classList.toggle('chovendo', chovendoNaUsina);
     if (chovendoNaUsina) {
       usinaBadge.className = 'vh-zone-badge chuva';
       usinaBadge.textContent = '🌧️ CHUVA NA USINA (902)';
-    } else if (usinaManut.length > 0 && usinaSeq.length === 0) {
-      usinaBadge.className = 'vh-zone-badge manut';
-      usinaBadge.textContent = '🔧 MANUTENÇÃO NA USINA';
     } else if (usinaSeq.length > 0) {
       usinaBadge.className = 'vh-zone-badge seq';
       usinaBadge.textContent = '⏸️ AG. SEQUÊNCIA NA USINA';
+    } else if (oficinaLista.length > 0 || usinaManut.length > 0) {
+      usinaBadge.className = 'vh-zone-badge manut';
+      usinaBadge.textContent = '🔧 MANUTENÇÃO NA OFICINA';
+    } else if (lavadorLista.length > 0) {
+      usinaBadge.className = 'vh-zone-badge lavagem';
+      usinaBadge.textContent = '🚿 LAVADOR EM OPERAÇÃO (929)';
     } else {
       usinaBadge.className = 'vh-zone-badge usina';
       usinaBadge.textContent = '🔥 AÇÚCAR & ÁLCOOL · ATIVA';
@@ -1180,21 +1292,22 @@
 
     overlayEl.querySelector('#vh-usina-count').textContent = String(naUsinaLista.length);
     var usinaTrucksEl = overlayEl.querySelector('#vh-usina-trucks');
-    if (naUsinaLista.length) {
-      var resumoChips = [
-        '<div class="vh-usina-summary">',
-        '  <span class="vh-usina-chip chuva' + (usinaChuva.length ? ' ativo' : '') + '">🌧️ Chuva <b>' + usinaChuva.length + '</b></span>',
-        '  <span class="vh-usina-chip seq' + (usinaSeq.length ? ' ativo' : '') + '">⏸️ Ag. Sequência <b>' + usinaSeq.length + '</b></span>',
-        '  <span class="vh-usina-chip manut' + (usinaManut.length ? ' ativo' : '') + '">🔧 Manutenção <b>' + usinaManut.length + '</b></span>',
-        (usinaOutras.length ? '  <span class="vh-usina-chip outras ativo">🏭 Pátio Usina (995) <b>' + usinaOutras.length + '</b></span>' : ''),
-        '</div>'
-      ].join('');
+    var resumoChips = [
+      '<div class="vh-usina-summary">',
+      '  <span class="vh-usina-chip chuva' + (usinaChuva.length ? ' ativo' : '') + '">🌧️ Chuva <b>' + usinaChuva.length + '</b></span>',
+      '  <span class="vh-usina-chip seq' + (usinaSeq.length ? ' ativo' : '') + '">⏸️ Ag. Sequência <b>' + usinaSeq.length + '</b></span>',
+      '  <span class="vh-usina-chip manut' + ((oficinaLista.length + usinaManut.length) ? ' ativo' : '') + '">🔧 Oficina (986) <b>' + (oficinaLista.length + usinaManut.length) + '</b></span>',
+      '  <span class="vh-usina-chip lavagem' + (lavadorLista.length ? ' ativo' : '') + '">🚿 Lavador (929) <b>' + lavadorLista.length + '</b></span>',
+      (usinaOutras.length ? '  <span class="vh-usina-chip outras ativo">🏭 Pátio Usina (995) <b>' + usinaOutras.length + '</b></span>' : ''),
+      '</div>'
+    ].join('');
 
+    if (naUsinaLista.length) {
       var baias = [
         { chave: 'chuva', titulo: '🌧️ Baia Chuva (902)', cls: 'bay-chuva', cardCls: 'chuva', lista: usinaChuva },
         { chave: 'seq', titulo: '⏸️ Baia Aguardando Sequência (964)', cls: 'bay-sequencia', cardCls: 'sequencia', lista: usinaSeq },
-        { chave: 'manut', titulo: '🔧 Baia Manutenção / Oficina (986 · 903 · 938)', cls: 'bay-manutencao', cardCls: 'manutencao', lista: usinaManut },
-        { chave: 'outras', titulo: '🏭 Baia Pátio Usina (995 · Lavagem · Offline)', cls: 'bay-outras', cardCls: '', lista: usinaOutras }
+        { chave: 'manut', titulo: '🔧 Baia Manutenção (Pátio)', cls: 'bay-manutencao', cardCls: 'manutencao', lista: usinaManut },
+        { chave: 'outras', titulo: '🏭 Baia Pátio Usina (995 · Offline)', cls: 'bay-outras', cardCls: '', lista: usinaOutras }
       ];
 
       var baiasHtml = baias
@@ -1213,10 +1326,102 @@
 
       usinaTrucksEl.innerHTML = resumoChips + '<div class="vh-usina-bays-wrap">' + baiasHtml + '</div>';
     } else {
-      usinaTrucksEl.innerHTML = '<div class="vh-wait-empty">Nenhum caminhão parado no pátio da Usina (Fundo 25) agora.</div>';
+      usinaTrucksEl.innerHTML = resumoChips + '<div class="vh-wait-empty">Nenhum caminhão parado no pátio da Usina (Fundo 25) agora.</div>';
     }
 
-    // 4) FAIXA SUPERIOR DIREITA: Posto de Combustível & Lubrificação da Usina (901 / 906)
+    // 4A) ESTAÇÃO 3D DA USINA: Oficina Mecânica (986 · 903 · 938)
+    var oficinaPanel = overlayEl.querySelector('#vh-oficina-panel');
+    var oficinaBadge = overlayEl.querySelector('#vh-oficina-badge');
+    var oficinaHudSlot = overlayEl.querySelector('#vh-oficina-hud-slot');
+    var oficinaTruckContainer = overlayEl.querySelector('#vh-oficina-truck-container');
+    if (oficinaPanel) {
+      oficinaPanel.classList.toggle('ativo-oficina', oficinaLista.length > 0);
+      if (oficinaLista.length > 0) {
+        var cOf = oficinaLista[0];
+        oficinaBadge.className = 'vh-zone-badge manut';
+        oficinaBadge.textContent = '🔧 MANUTENÇÃO · FROTA ' + cOf.numero + (oficinaLista.length > 1 ? ' (+' + (oficinaLista.length - 1) + ')' : '');
+        oficinaHudSlot.innerHTML = renderizarHudBubble(cOf, true);
+        oficinaTruckContainer.innerHTML = [
+          '<span class="vh-oficina-beacon" aria-hidden="true"></span>',
+          '<svg class="vh-oficina-spark-fx" viewBox="0 0 80 60" fill="none" aria-hidden="true">',
+          '  <path d="M40 28 L30 14 M40 28 L52 16 M40 28 L56 32 M40 28 L26 36 M40 28 L42 10" stroke="#fbbf24" stroke-width="2.6" stroke-linecap="round" class="vh-spark-burst"/>',
+          '  <circle cx="40" cy="28" r="5" fill="#fef08a" class="vh-spark-core"/>',
+          '</svg>',
+          '<div class="vh-station-truck-slot vh-oficina-truck-slot" data-eq="' + esc(cOf.idEquipamento || cOf.numero) + '" title="Caminhão em manutenção dentro da Oficina Mecânica da Usina">',
+          '  <img class="vh-truck-img-raw" src="assets/vinhaca/scania-9eixos.webp" alt="Scania Branco na Oficina da Usina ' + esc(cOf.numero) + '">',
+          '</div>'
+        ].join('');
+      } else {
+        oficinaBadge.className = 'vh-zone-badge';
+        oficinaBadge.textContent = '🟢 OFICINA LIVRE (986)';
+        oficinaHudSlot.innerHTML = '';
+        oficinaTruckContainer.innerHTML = '';
+      }
+      overlayEl.querySelector('#vh-oficina-count').textContent = String(oficinaLista.length);
+      overlayEl.querySelector('#vh-oficina-list').innerHTML = oficinaLista.length
+        ? oficinaLista.map(function (c) {
+          var apOf = c.apontamentoParada || {};
+          var durOf = TrackerMod.formatarMin((c.temposVivos && c.temposVivos.oficina_usina) || 0);
+          return '<span class="vh-station-chip oficina" data-eq="' + esc(c.idEquipamento || c.numero) + '" title="Clique para focar no mapa">' +
+            esc('🔧 Frota ' + c.numero + ' · ' + (apOf.rotulo || c.operacao || '986 Manutenção') + ' (' + durOf + ')' + (c.offline ? ' · 🔌 Off' : '')) +
+            '</span>';
+        }).join('')
+        : '<span class="vh-wait-empty" style="padding:6px;">Nenhum caminhão da Vinhaça em manutenção na Oficina agora.</span>';
+    }
+
+    // 4B) ESTAÇÃO 3D DA USINA: Lavador de Frota (929 - LAVAGEM)
+    var lavadorPanel = overlayEl.querySelector('#vh-lavador-panel');
+    var lavadorBadge = overlayEl.querySelector('#vh-lavador-badge');
+    var lavadorHudSlot = overlayEl.querySelector('#vh-lavador-hud-slot');
+    var lavadorTruckContainer = overlayEl.querySelector('#vh-lavador-truck-container');
+    if (lavadorPanel) {
+      lavadorPanel.classList.toggle('ativo-lavador', lavadorLista.length > 0);
+      if (lavadorLista.length > 0) {
+        var cLav = lavadorLista[0];
+        lavadorBadge.className = 'vh-zone-badge lavagem';
+        lavadorBadge.textContent = '🚿 LAVANDO (929) · FROTA ' + cLav.numero + (lavadorLista.length > 1 ? ' (+' + (lavadorLista.length - 1) + ')' : '');
+        lavadorHudSlot.innerHTML = renderizarHudBubble(cLav, true);
+        lavadorTruckContainer.innerHTML = [
+          '<svg class="vh-wash-spray-fx" viewBox="0 0 180 110" fill="none" aria-hidden="true">',
+          '  <path d="M36 10 L52 72" stroke="#38bdf8" stroke-width="3.2" stroke-linecap="round" class="vh-water-jet"/>',
+          '  <path d="M62 8 L70 76" stroke="#bae6fd" stroke-width="3.2" stroke-linecap="round" class="vh-water-jet j2"/>',
+          '  <path d="M98 10 L96 78" stroke="#38bdf8" stroke-width="3.2" stroke-linecap="round" class="vh-water-jet"/>',
+          '  <path d="M128 14 L118 76" stroke="#7dd3fc" stroke-width="3.2" stroke-linecap="round" class="vh-water-jet j2"/>',
+          '  <circle cx="52" cy="76" r="6" fill="rgba(224,242,254,0.75)" class="vh-foam-bubble"/>',
+          '  <circle cx="88" cy="80" r="8" fill="rgba(186,230,253,0.72)" class="vh-foam-bubble b2"/>',
+          '  <circle cx="120" cy="78" r="6.5" fill="rgba(224,242,254,0.75)" class="vh-foam-bubble b3"/>',
+          '</svg>',
+          '<div class="vh-station-truck-slot vh-lavador-truck-slot" data-eq="' + esc(cLav.idEquipamento || cLav.numero) + '" title="Caminhão em lavagem dentro do Lavador da Usina">',
+          '  <img class="vh-truck-img-raw" src="assets/vinhaca/scania-9eixos.webp" alt="Scania Branco no Lavador da Usina ' + esc(cLav.numero) + '">',
+          '</div>'
+        ].join('');
+      } else {
+        lavadorBadge.className = 'vh-zone-badge';
+        lavadorBadge.textContent = '🟢 LAVADOR LIVRE (929)';
+        lavadorHudSlot.innerHTML = '';
+        lavadorTruckContainer.innerHTML = '';
+      }
+
+      var lavagens = lavadorLista.map(function (c) {
+        return {
+          idEquipamento: c.idEquipamento || c.numero,
+          numero: c.numero,
+          duracaoMs: (c.temposVivos && c.temposVivos.lavagem) || 0,
+          ativo: true
+        };
+      }).concat(historicoLavador.slice(0, 10));
+
+      overlayEl.querySelector('#vh-lavador-log-count').textContent = String(lavagens.length);
+      overlayEl.querySelector('#vh-lavador-log').innerHTML = lavagens.length
+        ? lavagens.map(function (l) {
+          return '<span class="vh-station-chip lavagem"' + (l.idEquipamento ? ' data-eq="' + esc(l.idEquipamento) + '"' : '') + '>' +
+            esc((l.ativo ? '🚿 ' : '✅ ') + 'Frota ' + l.numero + ' · 929 Lavagem (' + TrackerMod.formatarMin(l.duracaoMs) + ')') +
+            '</span>';
+        }).join('')
+        : '<span class="vh-wait-empty" style="padding:6px;">Nenhuma lavagem (929) registrada neste turno.</span>';
+    }
+
+    // 4C) ESTAÇÃO 3D DA USINA: Posto de Combustível & Lubrificação (901 / 906)
     var postoPanel = overlayEl.querySelector('#vh-posto-panel');
     var postoBadge = overlayEl.querySelector('#vh-posto-badge');
     var postoHudSlot = overlayEl.querySelector('#vh-posto-hud-slot');
@@ -1293,7 +1498,7 @@
     overlayEl.querySelector('#vh-wait-carreg-count').textContent = String(filaBase.length);
     overlayEl.querySelector('#vh-wait-carreg-list').innerHTML = filaBase.length
       ? filaBase.map(function (c) {
-        return '<div class="vh-wait-truck-item" data-eq="' + esc(c.idEquipamento || c.numero) + '">' +
+        return '<div class="vh-wait-truck-item' + (c.alertaManutencaoForaUsina ? ' vh-card-manut-alerta' : '') + '" data-eq="' + esc(c.idEquipamento || c.numero) + '">' +
           renderizarHudBubble(c, true) +
           (c.emChuva ? '<span class="vh-tag trator" style="margin-bottom:3px">🌧️ Chuva (902)</span>' : '') +
           (c.offline ? '<span class="vh-tag offline" style="margin-bottom:3px">🔌 Offline · Chave Geral' + (c.atrasoSeg >= 60 ? ' (' + esc(TrackerMod.formatarMin(c.atrasoSeg * 1000)) + ')' : '') + '</span>' : '') +
@@ -1311,13 +1516,19 @@
       return renderizarTruckRodoviaHtml(c, calcularPosicaoRodovia(c, i, pistaVolta.length, 'volta'), 'volta');
     }).join('');
 
-    // 7) ZONA DIREITA: Roça — Chuva animada + Descarga Lado a Lado + Status dos 3 T8 + Parados por Chuva/Offline na Roça + Fila Descarga
+    // 7) ZONA DIREITA: Roça — Chuva animada + Descarga Lado a Lado + Status dos 3 T8 + Parados por Manutenção/Chuva/Offline na Roça + Fila Descarga
     var rocaZone = overlayEl.querySelector('#vh-zone-roca');
     var rocaBadge = overlayEl.querySelector('#vh-roca-status-badge');
+    var temManutNaRoca = paradoRocaLista.some(function (c) { return c.alertaManutencaoForaUsina; }) || t8AlertasManut.length > 0;
     if (rocaZone) rocaZone.classList.toggle('chovendo-roca', chovendoNaRoca);
     if (rocaBadge) {
-      rocaBadge.className = 'vh-zone-badge ' + (chovendoNaRoca ? 'chuva' : 'roca');
-      rocaBadge.textContent = chovendoNaRoca ? '🌧️ CHUVA NA ROÇA' : 'CAMPO';
+      if (temManutNaRoca) {
+        rocaBadge.className = 'vh-zone-badge manut';
+        rocaBadge.textContent = '🚨 ALERTA MANUTENÇÃO NA ROÇA';
+      } else {
+        rocaBadge.className = 'vh-zone-badge ' + (chovendoNaRoca ? 'chuva' : 'roca');
+        rocaBadge.textContent = chovendoNaRoca ? '🌧️ CHUVA NA ROÇA' : 'CAMPO';
+      }
     }
 
     var unloadStage = overlayEl.querySelector('#vh-unload-stage');
@@ -1360,12 +1571,12 @@
       ].join('');
     }
 
-    // Strip de status em tempo real dos 3 tratores oficiais T8 (32268, 32270, 32271) com nome do operador
+    // Strip de status em tempo real dos 3 tratores oficiais T8 (32268, 32270, 32271) com nome do operador e alerta se manutenção fora da Usina
     var t8Grid = overlayEl.querySelector('#vh-t8-status-grid');
     if (t8Grid) {
       t8Grid.innerHTML = tratoresLista.length
         ? tratoresLista.map(function (t) {
-          var cls = 'vh-t8-pill' + (t.emChuva ? ' chuva' : '') + (t.offline ? ' offline' : '');
+          var cls = 'vh-t8-pill' + (t.alertaManutencaoForaUsina ? ' manut-alerta' : '') + (t.emChuva ? ' chuva' : '') + (t.offline ? ' offline' : '');
           var stTxt = t.emChuva
             ? '🌧️ Chuva (902)'
             : (t.apontamento && t.apontamento.rotulo ? (t.apontamento.icone + ' ' + t.apontamento.rotulo) : (t.operacao || 'Online'));
@@ -1378,19 +1589,29 @@
             }
           }
           return '<div class="' + cls + '" data-eq="' + esc(t.id || t.numero) + '">' +
+            (t.alertaManutencaoForaUsina ? renderizarAlertaManutencaoTopo(t) : '') +
+            '<div class="vh-t8-row">' +
             '<b>🚜 T8 ' + esc(t.numero) + '</b>' +
             (t.operador ? '<span class="vh-t8-op">🧑‍✈️ ' + esc(t.operador) + '</span>' : '') +
             '<span>' + esc(t.local || 'Campo') + '</span>' +
             '<span>' + esc(stTxt) + '</span>' +
+            '</div>' +
             '</div>';
         }).join('')
         : '';
     }
 
-    // Painel de caminhões Parados por Chuva / Offline na Roça (ex.: 4616 e 4618)
+    // Painel de caminhões Parados na Roça (Manutenção fora da Usina com alerta em cima da frota + Chuva / Offline)
     var paradoRocaYard = overlayEl.querySelector('#vh-parado-roca-yard');
     if (paradoRocaYard) {
       paradoRocaYard.classList.toggle('hide', paradoRocaLista.length === 0);
+      paradoRocaYard.classList.toggle('tem-alerta-manut', paradoRocaLista.some(function (c) { return c.alertaManutencaoForaUsina; }));
+      var paradoRocaHead = paradoRocaYard.querySelector('.vh-wait-head span:first-child');
+      if (paradoRocaHead) {
+        paradoRocaHead.textContent = paradoRocaLista.some(function (c) { return c.alertaManutencaoForaUsina; })
+          ? '🚨 Manutenção / Chuva / Offline na Roça'
+          : '🌧️ Parados por Chuva / Offline na Roça';
+      }
       overlayEl.querySelector('#vh-parado-roca-count').textContent = String(paradoRocaLista.length);
       overlayEl.querySelector('#vh-parado-roca-list').innerHTML = paradoRocaLista.map(function (c) {
         var apR = c.apontamentoParada || { icone: '🌧️', rotulo: c.operacao || 'Parado na Roça' };
@@ -1400,8 +1621,10 @@
         var offR = c.offline
           ? '🔌 Offline · Chave Geral' + (c.atrasoSeg >= 60 ? ' (' + TrackerMod.formatarMin(c.atrasoSeg * 1000) + ')' : '')
           : '';
+        var clsRocaCard = 'vh-usina-truck-card' + (c.alertaManutencaoForaUsina ? ' manutencao vh-card-manut-alerta' : (c.emChuva ? ' chuva' : ''));
         return [
-          '<div class="vh-usina-truck-card' + (c.emChuva ? ' chuva' : '') + '" data-eq="' + esc(c.idEquipamento || c.numero) + '" title="Clique para focar no mapa">',
+          '<div class="' + clsRocaCard + '" data-eq="' + esc(c.idEquipamento || c.numero) + '" title="Clique para focar no mapa">',
+          renderizarAlertaManutencaoTopo(c),
           '  <div class="vh-hud-top" style="width:100%">',
           '    <span class="vh-hud-frota">Frota ' + esc(c.numero) + '</span>',
           '    <span class="vh-hud-vel">' + esc(tempoR) + '</span>',
@@ -1422,7 +1645,7 @@
     overlayEl.querySelector('#vh-wait-desc-count').textContent = String(filaDescarga.length);
     overlayEl.querySelector('#vh-wait-desc-list').innerHTML = filaDescarga.length
       ? filaDescarga.map(function (c) {
-        return '<div class="vh-wait-truck-item" data-eq="' + esc(c.idEquipamento || c.numero) + '">' +
+        return '<div class="vh-wait-truck-item' + (c.alertaManutencaoForaUsina ? ' vh-card-manut-alerta' : '') + '" data-eq="' + esc(c.idEquipamento || c.numero) + '">' +
           renderizarHudBubble(c, true) +
           '<img class="vh-truck-img-raw" src="assets/vinhaca/scania-9eixos.webp" alt="Scania Branco Aguardando Descarregamento ' + esc(c.numero) + '">' +
           '</div>';
@@ -1435,7 +1658,7 @@
       });
     });
 
-    // 8) Tabela de Frota Ativa (com Motorista, Fase, Apontamento/Offline, Tempos e Local/T8)
+    // 8) Tabela de Frota Ativa (com Motorista, Fase, Oficina/Lavador, Alerta Manut. Fora, Tempos e Local/T8)
     overlayEl.querySelector('#vh-ativos-count').textContent = String(ativos.length);
     if (!ativos.length) {
       overlayEl.querySelector('#vh-tabela-ativos').innerHTML =
@@ -1453,28 +1676,37 @@
         '</tr></thead><tbody>',
         ativos.map(function (c) {
           var tv = c.temposVivos || {};
-          var localTxt = c.fase === F.NA_USINA
+          var naAreaUsina = c.fase === F.NA_USINA || c.fase === F.OFICINA_USINA || c.fase === F.LAVAGEM || c.fase === F.POSTO_COMBUSTIVEL;
+          var localTxt = naAreaUsina
             ? (c.localAtual || 'Fundo 25 — Usina')
             : (c.fundoDestino || c.localAtual || '—');
-          var dest = localTxt + (c.fase !== F.NA_USINA && c.tratorFrota ? ' · T8 ' + c.tratorFrota : '');
+          var dest = localTxt + (!naAreaUsina && c.tratorFrota ? ' · T8 ' + c.tratorFrota : '');
           var ap = c.apontamentoParada || c.apontamentoUsina;
           var offSuf = c.offline
             ? ' · 🔌 Offline' + (c.atrasoSeg >= 60 ? ' (' + TrackerMod.formatarMin(c.atrasoSeg * 1000) + ')' : '')
             : '';
           var apontTxt = '';
-          if (c.fase === F.POSTO_COMBUSTIVEL && c.postoAtual) {
+          if (c.alertaManutencaoForaUsina) {
+            apontTxt = '🚨 MANUT. FORA USINA · ' + (ap && ap.rotulo ? ap.rotulo : (c.operacao || '986 - Equip. Manutenção')) + offSuf;
+          } else if (c.fase === F.OFICINA_USINA) {
+            apontTxt = '🔧 ' + (ap && ap.rotulo ? ap.rotulo : (c.operacao || 'Oficina Mecânica')) + ' (' + TrackerMod.formatarMin(tv.oficina_usina) + ')' + offSuf;
+          } else if (c.fase === F.LAVAGEM) {
+            apontTxt = '🚿 929 - Lavagem (' + TrackerMod.formatarMin(tv.lavagem) + ')' + offSuf;
+          } else if (c.fase === F.POSTO_COMBUSTIVEL && c.postoAtual) {
             apontTxt = c.postoAtual.rotulo + ' (' + TrackerMod.formatarMin(tv.posto_combustivel) + ')';
           } else if ((c.fase === F.NA_USINA || c.fase === F.PARADO_ROCA) && ap) {
             apontTxt = ap.icone + ' ' + ap.rotulo + (ap.tipo === 'offline_chave_geral' && c.atrasoSeg >= 60 ? ' (' + TrackerMod.formatarMin(c.atrasoSeg * 1000) + ')' : (ap.tipo !== 'offline_chave_geral' ? offSuf : ''));
           } else if (c.passouPosto) {
             apontTxt = '⛽ Posto ' + c.passouPosto.codigo + ' (' + TrackerMod.formatarMin(c.passouPosto.duracaoMs || tv.posto_combustivel) + ')';
+          } else if (c.passouLavador) {
+            apontTxt = '🚿 Lavador 929 (' + TrackerMod.formatarMin(c.passouLavador.duracaoMs || tv.lavagem) + ')';
           } else {
             apontTxt = (c.operacao || '—') + offSuf;
           }
           var drvCell = c.operador
             ? '<span class="vh-table-driver">' + DRIVER_SVG + '<span>' + esc(c.operador) + '</span></span>'
             : '<span class="vh-table-driver vazio">Sem motorista</span>';
-          return '<tr>' +
+          return '<tr' + (c.alertaManutencaoForaUsina ? ' class="vh-row-manut-alerta"' : '') + '>' +
             '<td><b>' + esc(c.numero) + '</b> #' + esc(c.cicloNumero || 1) + '</td>' +
             '<td>' + drvCell + '</td>' +
             '<td>' + esc((c.metaFase && c.metaFase.icone ? c.metaFase.icone + ' ' : '') + (c.metaFase ? c.metaFase.curto : c.fase)) + '</td>' +
