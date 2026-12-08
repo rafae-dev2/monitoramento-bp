@@ -19,7 +19,8 @@
   var modoSimulacao = false;
   var modoTv = false;
   var modoAmbiente = 'auto'; // 'auto' | 'dia' | 'entardecer' | 'noite'
-  var estacoesExpandidasManual = { oficina: false, lavador: false, posto: false };
+  var estacoesExpandidasManual = { usina: false, oficina: false, lavador: false, posto: false };
+  var tabelaAtivosMinimizada = false;
   var modoPaginaDedicada = false;
   var velocidadeSim = 20;
   var aberto = false;
@@ -798,13 +799,13 @@
       '  </div>',
       '  <div class="vh-loading-popups" id="vh-loading-popups"></div>',
       '  <!-- FAIXA 1: COMPLEXO INDUSTRIAL USINA (FUNDO 25) · PÁTIO + OFICINA 986 + LAVADOR 929 + POSTO 901/906 -->',
-      '  <div class="vh-usina-complex">',
-      '    <section class="vh-usina-panel" id="vh-usina-panel">',
+      '  <div class="vh-usina-complex hide" id="vh-usina-complex">',
+      '    <section class="vh-usina-panel station-minimizada" id="vh-usina-panel">',
       '      <div class="vh-rain-layer" aria-hidden="true"></div>',
       '      <div class="vh-rain-layer fast" aria-hidden="true"></div>',
       '      <div class="vh-zone-header">',
       '        <span class="vh-zone-title">🏭 Usina de Cana-de-Açúcar — Açúcar &amp; Álcool (Fundo 25)</span>',
-      '        <span class="vh-zone-badge usina" id="vh-usina-status-badge">MOAGEM ATIVA</span>',
+      '        <span class="vh-station-header-right"><span class="vh-zone-badge usina" id="vh-usina-status-badge">MOAGEM ATIVA</span><button type="button" class="vh-station-min-btn hide" id="vh-usina-min-btn" data-station-min="usina" title="Minimizar Usina para o dock flutuante" aria-label="Minimizar Usina">—</button></span>',
       '      </div>',
       '      <div class="vh-usina-grid">',
       '        <div class="vh-usina-visual">',
@@ -893,8 +894,42 @@
       '      </div>',
       '    </div>',
       '  </section>',
-      '  <!-- FAIXA 2: CIRCUITO PRODUTIVO 3D (BASE FUNDO 14 ↔ RODOVIA ↔ ROÇA / TRATORES) -->',
+      '  <!-- FAIXA 2: CIRCUITO PRODUTIVO 3D (ROÇA / TRATORES [ESQUERDA] ↔ RODOVIA ↔ BASE FUNDO 14 [DIREITA]) -->',
       '  <div class="vh-world">',
+      '    <aside class="vh-zone-roca" id="vh-zone-roca">',
+      '      <div class="vh-rain-layer" aria-hidden="true"></div>',
+      '      <div class="vh-rain-layer fast" aria-hidden="true"></div>',
+      '      <div class="vh-zone-header">',
+      '        <span class="vh-zone-title">🌾 Roça · Tratores (32268 · 32270 · 32271)</span>',
+      '        <span class="vh-zone-badge roca" id="vh-roca-status-badge">CAMPO</span>',
+      '      </div>',
+      '      <div class="vh-unload-stage" id="vh-unload-stage">',
+      '        <div id="vh-unload-content"></div>',
+      '        <div class="vh-t8-strip" id="vh-t8-status-grid"></div>',
+      '      </div>',
+      '      <div class="vh-wait-yard chuva-roca-wait hide" id="vh-parado-roca-yard">',
+      '        <div class="vh-wait-head"><span>🌧️ Parados por Chuva / Offline na Roça</span><span id="vh-parado-roca-count">0</span></div>',
+      '        <div class="vh-wait-list" id="vh-parado-roca-list"></div>',
+      '      </div>',
+      '      <div class="vh-wait-yard roca-wait" id="vh-wait-desc-yard">',
+      '        <div class="vh-wait-head"><span>⏱ Aguarde de Descarregamento</span><span id="vh-wait-desc-count">0</span></div>',
+      '        <div class="vh-wait-list" id="vh-wait-desc-list"></div>',
+      '      </div>',
+      '    </aside>',
+      '    <div class="vh-highway">',
+      '      <div class="vh-lane ida" id="vh-lane-ida">',
+      '        <div class="vh-cane-horizon" aria-hidden="true"></div>',
+      '        <span class="vh-lane-label">◀━━━ Ida Carregado para a Roça (Base Fundo 14 ━━━ Roça)</span>',
+      '        <div class="vh-road-bed"><div class="vh-dashes"></div><div class="vh-km-markers" aria-hidden="true"><span>KM 15 · Roça</span><span>KM 10</span><span>KM 5</span><span>KM 0 · Base 14</span></div></div>',
+      '        <div id="vh-trucks-ida"></div>',
+      '      </div>',
+      '      <div class="vh-lane volta" id="vh-lane-volta">',
+      '        <div class="vh-cane-horizon" aria-hidden="true"></div>',
+      '        <span class="vh-lane-label">Volta Vazio para Base Fundo 14 ━━━▶</span>',
+      '        <div class="vh-road-bed"><div class="vh-dashes"></div><div class="vh-km-markers" aria-hidden="true"><span>KM 15 · Roça</span><span>KM 10</span><span>KM 5</span><span>KM 0 · Base 14</span></div></div>',
+      '        <div id="vh-trucks-volta"></div>',
+      '      </div>',
+      '    </div>',
       '    <aside class="vh-zone-base">',
       '      <div class="vh-zone-header">',
       '        <span class="vh-zone-title">🧪 Base Fundo 14 — Carregamento</span>',
@@ -916,55 +951,26 @@
       '        <div class="vh-wait-list" id="vh-wait-carreg-list"></div>',
       '      </div>',
       '    </aside>',
-      '    <div class="vh-highway">',
-      '      <div class="vh-lane ida" id="vh-lane-ida">',
-      '        <div class="vh-cane-horizon" aria-hidden="true"></div>',
-      '        <span class="vh-lane-label">Base Fundo 14 ━━━▶ Ida Carregado para a Roça</span>',
-      '        <div class="vh-road-bed"><div class="vh-dashes"></div><div class="vh-km-markers" aria-hidden="true"><span>KM 0 · Base 14</span><span>KM 5</span><span>KM 10</span><span>KM 15 · Roça</span></div></div>',
-      '        <div id="vh-trucks-ida"></div>',
-      '      </div>',
-      '      <div class="vh-lane volta" id="vh-lane-volta">',
-      '        <div class="vh-cane-horizon" aria-hidden="true"></div>',
-      '        <span class="vh-lane-label">◀━━━ Volta Vazio para Base Fundo 14</span>',
-      '        <div class="vh-road-bed"><div class="vh-dashes"></div><div class="vh-km-markers" aria-hidden="true"><span>KM 0 · Base 14</span><span>KM 5</span><span>KM 10</span><span>KM 15 · Roça</span></div></div>',
-      '        <div id="vh-trucks-volta"></div>',
-      '      </div>',
-      '    </div>',
-      '    <aside class="vh-zone-roca" id="vh-zone-roca">',
-      '      <div class="vh-rain-layer" aria-hidden="true"></div>',
-      '      <div class="vh-rain-layer fast" aria-hidden="true"></div>',
-      '      <div class="vh-zone-header">',
-      '        <span class="vh-zone-title">🌾 Roça · Tratores (32268 · 32270 · 32271)</span>',
-      '        <span class="vh-zone-badge roca" id="vh-roca-status-badge">CAMPO</span>',
-      '      </div>',
-      '      <div class="vh-unload-stage" id="vh-unload-stage">',
-      '        <div id="vh-unload-content"></div>',
-      '        <div class="vh-t8-strip" id="vh-t8-status-grid"></div>',
-      '      </div>',
-      '      <div class="vh-wait-yard chuva-roca-wait hide" id="vh-parado-roca-yard">',
-      '        <div class="vh-wait-head"><span>🌧️ Parados por Chuva / Offline na Roça</span><span id="vh-parado-roca-count">0</span></div>',
-      '        <div class="vh-wait-list" id="vh-parado-roca-list"></div>',
-      '      </div>',
-      '      <div class="vh-wait-yard roca-wait" id="vh-wait-desc-yard">',
-      '        <div class="vh-wait-head"><span>⏱ Aguarde de Descarregamento</span><span id="vh-wait-desc-count">0</span></div>',
-      '        <div class="vh-wait-list" id="vh-wait-desc-list"></div>',
-      '      </div>',
-      '    </aside>',
       '  </div>',
-      '  <div class="vh-grid-bottom">',
-      '    <section class="vh-card">',
-      '      <h3>🚛 Frota Transporte de Vinhaça em Ciclo <span id="vh-ativos-count">0</span></h3>',
+      '  <div class="vh-grid-bottom" id="vh-grid-bottom">',
+      '    <section class="vh-card" id="vh-card-ativos">',
+      '      <h3><span>🚛 Frota Transporte de Vinhaça em Ciclo</span><span class="vh-card-head-actions"><span id="vh-ativos-count">0</span><button type="button" class="vh-card-min-btn" id="vh-btn-min-ativos" data-toggle-ativos="1" title="Minimizar ou expandir tabela de Frota em Ciclo">— Minimizar</button></span></h3>',
       '      <div class="vh-table-wrap" id="vh-tabela-ativos"></div>',
       '    </section>',
-      '    <section class="vh-card">',
-      '      <h3>🏁 Ciclos Fechados no Turno <span id="vh-hist-count">0</span></h3>',
+      '    <section class="vh-card" id="vh-card-hist">',
+      '      <h3><span>🏁 Ciclos Fechados no Turno (Líquido s/ Paradas)</span><span id="vh-hist-count">0</span></h3>',
       '      <div class="vh-table-wrap" id="vh-tabela-hist"></div>',
       '    </section>',
       '  </div>',
       '</div>',
-      '<!-- DOCK FLUTUANTE AUTOMATIZADO: Oficina (986), Lavador (929) e Posto (901/906) minimizados até houver apontamento -->',
+      '<!-- DOCK FLUTUANTE AUTOMATIZADO: Usina (25), Oficina (986), Lavador (929) e Posto (901/906) minimizados até houver apontamento -->',
       '<div class="vh-floating-dock" id="vh-floating-dock" role="region" aria-label="Estações da Usina minimizadas (modo automatizado)">',
       '  <span class="vh-dock-auto-tag" title="Modo automatizado: abre sozinho quando houver caminhão apontado">AUTO</span>',
+      '  <button type="button" class="vh-dock-pill usina" id="vh-dock-usina" data-station-toggle="usina" title="Usina (Fundo 25) — abre automaticamente quando houver caminhão no pátio da Usina. Clique para abrir manualmente.">',
+      '    <span class="vh-dock-dot" aria-hidden="true"></span>',
+      '    <span class="vh-dock-ico" aria-hidden="true">🏭</span>',
+      '    <span class="vh-dock-info"><b>Usina 25</b><small id="vh-dock-usina-sub">Livre</small></span>',
+      '  </button>',
       '  <button type="button" class="vh-dock-pill oficina" id="vh-dock-oficina" data-station-toggle="oficina" title="Oficina Mecânica (986) — abre automaticamente ao apontar manutenção na Usina. Clique para abrir manualmente.">',
       '    <span class="vh-dock-dot" aria-hidden="true"></span>',
       '    <span class="vh-dock-ico" aria-hidden="true">🔧</span>',
@@ -986,18 +992,26 @@
     document.body.appendChild(div);
     overlayEl = div;
 
-    // Delegação única para dock automatizado e foco no mapa sem recriar listeners a cada 1s
+    // Delegação única para dock automatizado, minimizar Frota em Ciclo e foco no mapa sem recriar listeners a cada 1s
     div.addEventListener('click', function (ev) {
       if (!ev.target || typeof ev.target.closest !== 'function') return;
+      var btnAtivosToggle = ev.target.closest('[data-toggle-ativos]');
+      if (btnAtivosToggle) {
+        tabelaAtivosMinimizada = !tabelaAtivosMinimizada;
+        renderizar();
+        return;
+      }
       var btnToggle = ev.target.closest('[data-station-toggle]');
       if (btnToggle) {
         var stKey = btnToggle.getAttribute('data-station-toggle');
         if (stKey && Object.prototype.hasOwnProperty.call(estacoesExpandidasManual, stKey)) {
           estacoesExpandidasManual[stKey] = true;
           renderizar();
-          var gridAlvo = overlayEl.querySelector('#vh-usina-stations-grid');
-          if (gridAlvo && typeof gridAlvo.scrollIntoView === 'function') {
-            gridAlvo.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          var alvoScroll = stKey === 'usina'
+            ? overlayEl.querySelector('#vh-usina-panel')
+            : overlayEl.querySelector('#vh-usina-stations-grid');
+          if (alvoScroll && typeof alvoScroll.scrollIntoView === 'function') {
+            alvoScroll.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
           }
         }
         return;
@@ -1286,10 +1300,12 @@
   function calcularPosicaoRodovia(c, idx, total, direcao) {
     var espalhamento = total > 1 ? ((idx / (total - 1)) - 0.5) * 18 : 0;
     if (direcao === 'ida') {
-      var pIda = 6 + (c.progressoFase || 0.5) * 58 + espalhamento * 0.4;
+      // Base Fundo 14 (DIREITA) ---> Roça (ESQUERDA)
+      var pIda = 66 - (c.progressoFase || 0.5) * 58 + espalhamento * 0.4;
       return Math.max(3, Math.min(66, pIda));
     }
-    var pVolta = 66 - (c.progressoFase || 0.5) * 58 + espalhamento * 0.4;
+    // Roça (ESQUERDA) ---> Base Fundo 14 (DIREITA)
+    var pVolta = 6 + (c.progressoFase || 0.5) * 58 + espalhamento * 0.4;
     return Math.max(3, Math.min(66, pVolta));
   }
 
@@ -1851,10 +1867,25 @@
       }).join('')
       : '<span class="vh-wait-empty" style="padding:6px;">Nenhuma passagem registrada em 901/906 neste turno.</span>';
 
-    // 4C.1) MODO AUTOMATIZADO + DOCK FLUTUANTE (Oficina 986 · Lavador 929 · Posto 901/906)
-    // Estações livres ficam minimizadas flutuando; assim que um caminhão apontar 986/929/901/906, abrem automaticamente!
+    // 4C.1) MODO AUTOMATIZADO + DOCK FLUTUANTE (Usina 25 · Oficina 986 · Lavador 929 · Posto 901/906)
+    // Usina e estações livres ficam minimizadas flutuando; assim que um caminhão entrar na Usina ou apontar 986/929/901/906, abrem automaticamente!
+    var usinaComplex = overlayEl.querySelector('#vh-usina-complex');
     var stationsGrid = overlayEl.querySelector('#vh-usina-stations-grid');
     var floatingDock = overlayEl.querySelector('#vh-floating-dock');
+
+    var usinaAtiva = naUsinaLista.length > 0;
+    var usinaVisivel = usinaAtiva || !!estacoesExpandidasManual.usina;
+    if (usinaPanel) {
+      usinaPanel.classList.toggle('station-minimizada', !usinaVisivel);
+      usinaPanel.classList.toggle('station-auto-open', usinaAtiva);
+    }
+    var usinaMinBtn = overlayEl.querySelector('#vh-usina-min-btn');
+    if (usinaMinBtn) usinaMinBtn.classList.toggle('hide', usinaAtiva || !usinaVisivel);
+    var dockUsinaBtn = overlayEl.querySelector('#vh-dock-usina');
+    if (dockUsinaBtn) dockUsinaBtn.classList.toggle('hide', usinaVisivel);
+    var dockUsinaSub = overlayEl.querySelector('#vh-dock-usina-sub');
+    if (dockUsinaSub) dockUsinaSub.textContent = 'Livre';
+
     var cfgEstacoes = [
       {
         chave: 'oficina',
@@ -1885,7 +1916,7 @@
       }
     ];
     var qtdAbertas = 0;
-    var qtdMinimizadas = 0;
+    var qtdMinimizadas = usinaVisivel ? 0 : 1;
     for (var stIdx = 0; stIdx < cfgEstacoes.length; stIdx += 1) {
       var st = cfgEstacoes[stIdx];
       var visivel = st.ativa || !!estacoesExpandidasManual[st.chave];
@@ -1908,6 +1939,9 @@
     if (stationsGrid) {
       stationsGrid.classList.toggle('hide', qtdAbertas === 0);
       stationsGrid.dataset.abertas = String(qtdAbertas);
+    }
+    if (usinaComplex) {
+      usinaComplex.classList.toggle('hide', !usinaVisivel && qtdAbertas === 0);
     }
     if (floatingDock) {
       floatingDock.classList.toggle('hide', qtdMinimizadas === 0);
@@ -2219,9 +2253,19 @@
       }).join('')
       : '<div class="vh-wait-empty">Nenhum caminhão aguardando descarregamento na roça.</div>';
 
-    // 8) Tabela de Frota Ativa (com Motorista, Fase, Oficina/Lavador/Cidade 948, Alerta Manut. Fora, Tempos e Local/Trator)
+    // 8) Tabela de Frota Ativa (aberta por padrão, com opção de minimizar para ganhar espaço na TV)
+    var gridBottom = overlayEl.querySelector('#vh-grid-bottom');
+    var cardAtivos = overlayEl.querySelector('#vh-card-ativos');
+    var btnMinAtivos = overlayEl.querySelector('#vh-btn-min-ativos');
+    if (gridBottom) gridBottom.classList.toggle('ativos-minimizado', tabelaAtivosMinimizada);
+    if (cardAtivos) cardAtivos.classList.toggle('card-minimizado', tabelaAtivosMinimizada);
+    if (btnMinAtivos) {
+      btnMinAtivos.textContent = tabelaAtivosMinimizada ? '➕ Expandir' : '— Minimizar';
+    }
     overlayEl.querySelector('#vh-ativos-count').textContent = String(ativos.length);
-    if (!ativos.length) {
+    if (tabelaAtivosMinimizada) {
+      // mantém tabela recolhida via CSS sem reescrever DOM desnecessariamente
+    } else if (!ativos.length) {
       overlayEl.querySelector('#vh-tabela-ativos').innerHTML =
         '<div class="vh-empty">' +
         (estadoTelemetriaDireta === 'carregando'
@@ -2291,7 +2335,7 @@
       ].join('');
     }
 
-    // 9) Tabela de Ciclos Fechados (com Motorista)
+    // 9) Tabela de Ciclos Fechados (com TODAS as paradas detalhadas + Total de Paradas + Ciclo Líquido descontando paradas)
     overlayEl.querySelector('#vh-hist-count').textContent = String(historico.length);
     if (!historico.length) {
       overlayEl.querySelector('#vh-tabela-hist').innerHTML =
@@ -2299,26 +2343,46 @@
     } else {
       overlayEl.querySelector('#vh-tabela-hist').innerHTML = [
         '<table class="vh-table"><thead><tr>',
-        '<th>Frota</th><th>Motorista</th><th>Ciclo</th><th>Posto</th><th>Carreg.</th><th>Ida</th><th>Ag. Desc.</th><th>Descarga</th><th>Fundo / Trator</th><th>Volta</th><th>Total</th>',
+        '<th>Frota</th><th>Motorista</th><th>Ciclo</th><th>Carreg.</th><th>Ida</th><th>Ag. Desc.</th><th>Descarga</th><th>Fundo / Trator</th><th>Volta</th><th>Paradas no Ciclo</th><th>Total Paradas</th><th>Ciclo Líquido</th>',
         '</tr></thead><tbody>',
         historico.slice(0, 30).map(function (h) {
           var t = h.tempos || {};
-          var pTxt = h.passouPosto ? ('⛽ ' + h.passouPosto.codigo) : '—';
           var hDrv = h.operador
             ? '<span class="vh-table-driver">' + DRIVER_SVG + '<span>' + esc(h.operador) + '</span></span>'
             : '<span class="vh-table-driver vazio">—</span>';
+          var listaParadas = Array.isArray(h.paradas) ? h.paradas : [];
+          var totalParadasMs = Number(h.totalParadasMs) || 0;
+          var liquidoMs = typeof h.totalLiquidoMs === 'number' ? h.totalLiquidoMs : (Number(h.totalMs) || 0);
+          var brutoMs = typeof h.totalBrutoMs === 'number' ? h.totalBrutoMs : (liquidoMs + totalParadasMs);
+          var paradasHtml = listaParadas.length
+            ? '<div class="vh-hist-paradas">' + listaParadas.map(function (p) {
+              var clsP = 'vh-stop-chip';
+              if (p.tipo === 'manutencao' || p.tipo === 'oficina_externa') clsP += ' manut';
+              else if (p.tipo === 'abastecimento' || p.tipo === 'lubrificacao') clsP += ' posto';
+              else if (p.tipo === 'lavagem') clsP += ' lavagem';
+              else if (p.tipo === 'refeicao' || p.tipo === 'checklist') clsP += ' apoio';
+              return '<span class="' + clsP + '">' + esc((p.icone ? p.icone + ' ' : '') + p.rotulo + ': ' + TrackerMod.formatarMin(p.duracaoMs)) + '</span>';
+            }).join('') + '</div>'
+            : '<span class="vh-stop-chip livre">✅ Sem paradas</span>';
+          var totalParadasHtml = totalParadasMs > 0
+            ? '<span class="vh-stop-total">' + esc(TrackerMod.formatarMin(totalParadasMs)) + '</span>'
+            : '<span style="color:#64748b;">0s</span>';
+          var tipLiq = totalParadasMs > 0
+            ? 'Ciclo líquido (sem paradas): ' + TrackerMod.formatarMin(liquidoMs) + ' · Bruto: ' + TrackerMod.formatarMin(brutoMs) + ' · Descontado: ' + TrackerMod.formatarMin(totalParadasMs)
+            : 'Ciclo completo sem paradas registradas';
           return '<tr>' +
             '<td><b>' + esc(h.numero) + '</b></td>' +
             '<td>' + hDrv + '</td>' +
             '<td>#' + esc(h.cicloNumero) + '</td>' +
-            '<td>' + esc(pTxt) + '</td>' +
             '<td>' + esc(TrackerMod.formatarMin(t.carregando)) + '</td>' +
             '<td>' + esc(TrackerMod.formatarMin(t.ida_carregado)) + '</td>' +
             '<td>' + (t.aguardando_descarregamento ? esc(TrackerMod.formatarMin(t.aguardando_descarregamento)) : '0s') + '</td>' +
             '<td>' + esc(TrackerMod.formatarMin(t.descarregando)) + '</td>' +
             '<td>' + esc((h.fundoDestino || '—') + (h.tratorFrota && h.tratorFrota !== '—' ? ' · Trator ' + h.tratorFrota : '')) + '</td>' +
             '<td>' + esc(TrackerMod.formatarMin(t.volta_vazio)) + '</td>' +
-            '<td><b>' + esc(TrackerMod.formatarMin(h.totalMs)) + '</b></td>' +
+            '<td class="vh-td-paradas">' + paradasHtml + '</td>' +
+            '<td>' + totalParadasHtml + '</td>' +
+            '<td title="' + esc(tipLiq) + '"><b class="vh-ciclo-liquido">' + esc(TrackerMod.formatarMin(liquidoMs)) + '</b></td>' +
             '</tr>';
         }).join(''),
         '</tbody></table>'

@@ -612,6 +612,61 @@ test('limites SGPA oficiais (44 km/h rodovia, 23 km/h Usina, 40 min Lavagem 929)
   assert.ok(byNum['4627'].temposVivos.lavagem >= 45 * 60_000);
 });
 
+test('ciclo fechado registra TODAS as paradas (abastecimento, manutenção, checklist, refeição) e desconta do ciclo líquido', () => {
+  const tracker = trackerMod.criarTracker({ persistir: false });
+  const trator = {
+    id: 'TR-32268', numero: '32268', tipo: 'TRATOR DE PNEU',
+    cdFazenda: '177', descFazenda: 'Fazenda Boa Esperança',
+    operacao: 'Aplicação Vinhaça Localizada', lat: -21.548, lon: -51.098,
+  };
+  const baseCam = {
+    id: 'VN-4630', numero: '4630', grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
+    descFuncionario: '31007788 - LUCAS FERREIRA', atraso: 5,
+  };
+  let t = 1_765_120_000_000;
+
+  // 1. Parada 1: Abastecimento (901) por 8 min
+  tracker.processarFrota([{ ...baseCam, cdFazenda: '25', operacao: '901 - Abastecimento', velocidade: 0, motor: false, lat: -21.4910096, lon: -51.0298989 }, trator], t);
+  t += 8 * 60_000;
+  // 2. Parada 2: Checklist (963) na Usina por 6 min
+  tracker.processarFrota([{ ...baseCam, cdFazenda: '25', operacao: '963 - Checklist', velocidade: 0, motor: false, lat: -21.49173, lon: -51.031419 }, trator], t);
+  t += 6 * 60_000;
+  // 3. Carregamento Base 14 por 15 min (produtivo)
+  tracker.processarFrota([{ ...baseCam, cdFazenda: '14', operacao: '800 - CARREG.VINHACA', velocidade: 0, motor: true, lat: -21.4806231, lon: -51.0311769 }, trator], t);
+  t += 15 * 60_000;
+  // 4. Ida carregado por 20 min (produtivo)
+  tracker.processarFrota([{ ...baseCam, cdFazenda: '177', operacao: '274 - TRANSPORTE DE VINHACA LOCALIZADA', velocidade: 38, motor: true, lat: -21.525, lon: -51.065 }, trator], t);
+  t += 20 * 60_000;
+  // 5. Parada 3: Manutenção (986) na Roça por 22 min
+  tracker.processarFrota([{ ...baseCam, cdFazenda: '177', operacao: '986 - EQUIP MANUT', velocidade: 0, motor: false, lat: -21.548, lon: -51.098 }, trator], t);
+  t += 22 * 60_000;
+  // 6. Parada 4: Refeição (900) na Roça por 30 min
+  tracker.processarFrota([{ ...baseCam, cdFazenda: '177', operacao: '900 - Refeição', velocidade: 0, motor: false, lat: -21.548, lon: -51.098 }, trator], t);
+  t += 30 * 60_000;
+  // 7. Descarregando por 12 min (produtivo)
+  tracker.processarFrota([{ ...baseCam, cdFazenda: '177', operacao: '275 - Descarregando Vinhaça', velocidade: 0, motor: true, lat: -21.548, lon: -51.098 }, trator], t);
+  t += 12 * 60_000;
+  // 8. Volta vazio por 18 min (produtivo)
+  tracker.processarFrota([{ ...baseCam, cdFazenda: '177', operacao: '276 - Deslocamento Vazio', velocidade: 40, motor: true, lat: -21.510, lon: -51.050 }, trator], t);
+  t += 18 * 60_000;
+  // 9. Retorna à Base 14 -> fecha o ciclo!
+  const res = tracker.processarFrota([{ ...baseCam, cdFazenda: '14', operacao: '908 - AGUARD CARREG.', velocidade: 0, motor: true, lat: -21.48085, lon: -51.030309 }, trator], t);
+
+  assert.equal(res.fechadosAgora.length, 1);
+  const fechado = res.fechadosAgora[0];
+  // Produtivo = 15 + 20 + 12 + 18 = 65 min; Paradas = 8 + 6 + 22 + 30 = 66 min; Bruto = 131 min
+  assert.equal(Math.round(fechado.totalParadasMs / 60_000), 66);
+  assert.equal(Math.round(fechado.totalLiquidoMs / 60_000), 65);
+  assert.equal(fechado.totalMs, fechado.totalLiquidoMs, 'totalMs do ciclo fechado deve descontar todas as paradas');
+  assert.equal(Math.round(fechado.totalBrutoMs / 60_000), 131);
+  const tipos = new Set(fechado.paradas.map((p) => p.tipo));
+  assert.ok(tipos.has('abastecimento'), 'deve registrar parada de abastecimento');
+  assert.ok(tipos.has('checklist'), 'deve registrar parada de checklist');
+  assert.ok(tipos.has('manutencao'), 'deve registrar parada de manutenção');
+  assert.ok(tipos.has('refeicao'), 'deve registrar parada de refeição');
+});
+
+
 
 
 

@@ -991,6 +991,7 @@
       operador: '',
       localAtual: '',
       cercaNome: '',
+      paradasDetalhadas: [],
       ultimoTs: ts
     };
   }
@@ -1067,10 +1068,104 @@
 
     carregar();
 
+    var FASES_PARADA = {
+      na_usina: true,
+      posto_combustivel: true,
+      lavagem: true,
+      oficina_usina: true,
+      oficina_externa: true,
+      parado_roca: true
+    };
+
+    function descreverParadaParaCiclo(fase, infoPosto, apParada) {
+      if (fase === FASES.POSTO_COMBUSTIVEL) {
+        var codP = (infoPosto && infoPosto.codigo) || '901';
+        var ehLub = codP === '906';
+        return {
+          chave: 'posto:' + codP,
+          tipo: ehLub ? 'lubrificacao' : 'abastecimento',
+          codigo: codP,
+          icone: ehLub ? '🛢️' : '⛽',
+          rotulo: ehLub ? 'Lubrificação (906)' : 'Abastecimento (901)'
+        };
+      }
+      if (fase === FASES.LAVAGEM) {
+        return { chave: 'lavagem:929', tipo: 'lavagem', codigo: '929', icone: '🚿', rotulo: 'Lavagem (929)' };
+      }
+      if (fase === FASES.OFICINA_EXTERNA) {
+        return { chave: 'oficina_externa:948', tipo: 'oficina_externa', codigo: '948', icone: '🏙️', rotulo: 'Oficina Terceiro (948)' };
+      }
+      if (fase === FASES.OFICINA_USINA) {
+        var codOf = (apParada && apParada.codigo) || '986';
+        return {
+          chave: 'manutencao:' + codOf,
+          tipo: 'manutencao',
+          codigo: codOf,
+          icone: '🔧',
+          rotulo: (apParada && apParada.rotulo) || ('Manutenção (' + codOf + ')')
+        };
+      }
+      if (apParada && apParada.tipo) {
+        return {
+          chave: String(apParada.tipo) + ':' + String(apParada.codigo || ''),
+          tipo: apParada.tipo,
+          codigo: apParada.codigo || '',
+          icone: apParada.icone || '⏸️',
+          rotulo: apParada.rotulo || 'Parada'
+        };
+      }
+      return fase === FASES.PARADO_ROCA
+        ? { chave: 'parado_roca', tipo: 'parado_roca', codigo: '', icone: '🛑', rotulo: 'Parado na Roça' }
+        : { chave: 'na_usina', tipo: 'na_usina', codigo: '995', icone: '🏭', rotulo: 'Pátio Usina (995)' };
+    }
+
+    function acumularParadaCiclo(ciclo, fase, deltaMs, infoPosto, apParada) {
+      if (!ciclo || !FASES_PARADA[fase] || !(deltaMs > 0)) return;
+      if (!Array.isArray(ciclo.paradasDetalhadas)) ciclo.paradasDetalhadas = [];
+      var desc = descreverParadaParaCiclo(fase, infoPosto, apParada);
+      for (var pIdx = 0; pIdx < ciclo.paradasDetalhadas.length; pIdx += 1) {
+        if (ciclo.paradasDetalhadas[pIdx].chave === desc.chave) {
+          ciclo.paradasDetalhadas[pIdx].duracaoMs += deltaMs;
+          return;
+        }
+      }
+      ciclo.paradasDetalhadas.push({
+        chave: desc.chave,
+        tipo: desc.tipo,
+        codigo: desc.codigo,
+        icone: desc.icone,
+        rotulo: desc.rotulo,
+        duracaoMs: deltaMs
+      });
+    }
+
     function fecharCiclo(ciclo, ts) {
-      var tempoTotalMs = Object.keys(ciclo.tempos).reduce(function (acc, k) {
-        return acc + (Number(ciclo.tempos[k]) || 0);
-      }, 0);
+      var tempoBrutoMs = 0;
+      var totalParadasMs = 0;
+      Object.keys(ciclo.tempos).forEach(function (k) {
+        var v = Number(ciclo.tempos[k]) || 0;
+        tempoBrutoMs += v;
+        if (FASES_PARADA[k]) totalParadasMs += v;
+      });
+      var paradasLista = Array.isArray(ciclo.paradasDetalhadas)
+        ? ciclo.paradasDetalhadas
+          .filter(function (p) { return p && Number(p.duracaoMs) >= 1000; })
+          .map(function (p) { return Object.assign({}, p); })
+        : [];
+
+      // Fallback caso alguma fase de parada tenha tempo sem detalhamento (ex.: dados legados)
+      if (!paradasLista.length && totalParadasMs > 0) {
+        Object.keys(FASES_PARADA).forEach(function (fk) {
+          var durF = Number(ciclo.tempos[fk]) || 0;
+          if (durF >= 1000) {
+            var d = descreverParadaParaCiclo(fk, ciclo.passouPosto || ciclo.postoAtual, ciclo.apontamentoParada);
+            paradasLista.push(Object.assign({}, d, { duracaoMs: durF }));
+          }
+        });
+      }
+      paradasLista.sort(function (a, b) { return (b.duracaoMs || 0) - (a.duracaoMs || 0); });
+      var tempoLiquidoMs = Math.max(0, tempoBrutoMs - totalParadasMs);
+
       var fechado = {
         id: ciclo.numero + '-' + ciclo.cicloNumero + '-' + ts,
         numero: ciclo.numero,
@@ -1082,8 +1177,13 @@
         fundoDestino: ciclo.fundoDestino || 'Campo',
         tratorFrota: ciclo.tratorFrota || '—',
         passouPosto: ciclo.passouPosto ? Object.assign({}, ciclo.passouPosto) : null,
+        passouLavador: ciclo.passouLavador ? Object.assign({}, ciclo.passouLavador) : null,
+        paradas: paradasLista,
+        totalParadasMs: totalParadasMs,
+        totalBrutoMs: tempoBrutoMs,
+        totalLiquidoMs: tempoLiquidoMs,
         tempos: Object.assign({}, ciclo.tempos),
-        totalMs: tempoTotalMs
+        totalMs: tempoLiquidoMs
       };
       historico.unshift(fechado);
       if (historico.length > 150) historico.length = 150;
@@ -1213,6 +1313,7 @@
             ciclo.tempos[novaFase] = durIni;
             ciclo.iniciadoEm = ts - durIni;
             ciclo.faseInicioTs = ts - durIni;
+            acumularParadaCiclo(ciclo, novaFase, durIni, detectarPostoCombustivel(e, cerca), detectarApontamentoParada(e, ts, cerca));
           }
           ativos.set(num, ciclo);
           mudou = true;
@@ -1220,6 +1321,7 @@
           var delta = Math.max(0, Math.min(120 * 60 * 1000, ts - (ciclo.ultimoTs || ts)));
           if (delta > 0 && Object.prototype.hasOwnProperty.call(ciclo.tempos, ciclo.fase)) {
             ciclo.tempos[ciclo.fase] += delta;
+            acumularParadaCiclo(ciclo, ciclo.fase, delta, ciclo.postoAtual || ciclo.passouPosto, ciclo.apontamentoParada);
           }
           ciclo.ultimoTs = ts;
 
