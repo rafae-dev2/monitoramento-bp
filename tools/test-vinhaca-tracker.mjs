@@ -505,5 +505,113 @@ test('Manutenção Oficina de Terceiro (948) roteia automaticamente para Cidade 
   assert.ok(rTr.local.includes('Cidade'));
 });
 
+test('detecção de retorno em 274 via vetor GPS (contração >= 0,75 km) + ETA + rumo cardeal + fechamento de ciclo sem 275', () => {
+  const tracker = trackerMod.criarTracker({ persistir: false });
+  const baseCam = {
+    id: 'VN-4620', numero: '4620', grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
+    descFuncionario: '31001234 - RAFAEL MENDES', motor: true, atraso: 5,
+  };
+  let t = 1_765_090_000_000;
+
+  // 1. Carregando na Base 14 (-21.4806, -51.0312)
+  tracker.processarFrota([{
+    ...baseCam, cdFazenda: '14', operacao: '800 - CARREG.VINHACA', velocidade: 0,
+    lat: -21.4806231, lon: -51.0311769,
+  }], t);
+
+  // 2. Sai em 274 indo para o sul (5 km da Base 14) -> ida_carregado
+  t += 12 * 60_000;
+  let res = tracker.processarFrota([{
+    ...baseCam, cdFazenda: '177', operacao: '274 - TRANSPORTE DE VINHACA LOCALIZADA', velocidade: 38,
+    lat: -21.5256, lon: -51.0312,
+  }], t);
+  assert.equal(res.ativos[0].fase, 'ida_carregado');
+  assert.equal(res.ativos[0].rumoCardeal, 'S');
+  assert.ok(res.ativos[0].etaMin >= 1);
+
+  // 3. Mesmo sem apontar 275, motorista inicia retorno para a Base 14 ainda em 274 (contrai ~2,2 km rumo ao Norte)
+  t += 10 * 60_000;
+  res = tracker.processarFrota([{
+    ...baseCam, cdFazenda: '177', operacao: '274 - TRANSPORTE DE VINHACA LOCALIZADA', velocidade: 40,
+    lat: -21.5056, lon: -51.0312,
+  }], t);
+  assert.equal(res.ativos[0].fase, 'volta_vazio', 'contração >= 0,75 km após atingir >= 2,5 km deve detectar retorno');
+  assert.equal(res.ativos[0].rumoCardeal, 'N');
+  assert.ok(res.ativos[0].etaMin >= 1);
+
+  // 4. Chega na Base 14 -> fecha ciclo 1 e reseta distanciaMaxBaseKm ao iniciar próximo carregamento
+  t += 8 * 60_000;
+  res = tracker.processarFrota([{
+    ...baseCam, cdFazenda: '14', operacao: '800 - CARREG.VINHACA', velocidade: 0,
+    lat: -21.4806231, lon: -51.0311769,
+  }], t);
+  assert.equal(res.fechadosAgora.length, 1);
+  assert.equal(res.ativos[0].fase, 'carregando');
+  assert.equal(res.ativos[0].cicloNumero, 2);
+});
+
+test('histerese de 180s em trânsito: parada curta com motor ligado mantém ida_carregado e após 180s migra para parado_roca', () => {
+  const tracker = trackerMod.criarTracker({ persistir: false });
+  const baseCam = {
+    id: 'VN-4622', numero: '4622', grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
+    cdFazenda: '177', operacao: '274 - TRANSPORTE DE VINHACA LOCALIZADA',
+    lat: -21.5256, lon: -51.0312, atraso: 5,
+  };
+  let t = 1_765_100_000_000;
+
+  // Em movimento na rodovia
+  let res = tracker.processarFrota([{ ...baseCam, velocidade: 36, motor: true }], t);
+  assert.equal(res.ativos[0].fase, 'ida_carregado');
+  assert.equal(res.ativos[0].paradaCurtaTransito, false);
+
+  // Para 45s em cruzamento/porteira com motor ligado -> mantém ida_carregado com paradaCurtaTransito=true
+  t += 45_000;
+  res = tracker.processarFrota([{ ...baseCam, velocidade: 0, motor: true }], t);
+  assert.equal(res.ativos[0].fase, 'ida_carregado');
+  assert.equal(res.ativos[0].paradaCurtaTransito, true);
+
+  // Continua parado por +200s (total 245s > 180s) -> migra para parado_roca
+  t += 200_000;
+  res = tracker.processarFrota([{ ...baseCam, velocidade: 0, motor: true }], t);
+  assert.equal(res.ativos[0].fase, 'parado_roca');
+  assert.equal(res.ativos[0].paradaCurtaTransito, false);
+});
+
+test('limites SGPA oficiais (44 km/h rodovia, 23 km/h Usina, 40 min Lavagem 929) e hidratação inicial via operacaoDuracaoMs', () => {
+  const tracker = trackerMod.criarTracker({ persistir: false });
+  const t = 1_765_110_000_000;
+
+  const res = tracker.processarFrota([
+    // 4625 na rodovia a 48 km/h -> alertaVelocidade true (limite 44 km/h)
+    {
+      id: 'VN-4625', numero: '4625', grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
+      cdFazenda: '177', operacao: '274 - TRANSPORTE DE VINHACA LOCALIZADA',
+      velocidade: 48, motor: true, atraso: 4, lat: -21.5256, lon: -51.0312,
+    },
+    // 4626 na Usina a 26 km/h -> alertaVelocidade true (limite 23 km/h)
+    {
+      id: 'VN-4626', numero: '4626', grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
+      cdFazenda: '25', operacao: '995 - PATIO USINA',
+      velocidade: 26, motor: true, atraso: 4, lat: -21.49173, lon: -51.031419,
+    },
+    // 4627 no Lavador 929 já há 45 min via operacaoDuracaoMs -> alertaLavagem true
+    {
+      id: 'VN-4627', numero: '4627', grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
+      cdFazenda: '25', operacao: '929 - LAVAGEM', operacaoDuracaoMs: 45 * 60_000,
+      velocidade: 0, motor: false, atraso: 5, lat: -21.49132, lon: -51.02983,
+    },
+  ], t);
+
+  const byNum = Object.fromEntries(res.ativos.map((c) => [c.numero, c]));
+  assert.equal(byNum['4625'].alertaVelocidade, true);
+  assert.equal(byNum['4625'].limiteVelocidadeKmh, 44);
+  assert.equal(byNum['4626'].alertaVelocidade, true);
+  assert.equal(byNum['4626'].limiteVelocidadeKmh, 23);
+  assert.equal(byNum['4627'].fase, 'lavagem');
+  assert.equal(byNum['4627'].alertaLavagem, true);
+  assert.ok(byNum['4627'].temposVivos.lavagem >= 45 * 60_000);
+});
+
+
 
 

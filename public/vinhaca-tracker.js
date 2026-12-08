@@ -14,11 +14,17 @@
 }(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  var STORAGE_KEY = 'bp_vinhaca_ciclos_v6';
+  var STORAGE_KEY = 'bp_vinhaca_ciclos_v7';
+  var STORAGE_KEY_LEGADO = 'bp_vinhaca_ciclos_v6';
   var LIMITE_CARREGAMENTO_MIN = 40; // Portal SGPA 862: APP_VINHACA_ABAST_40MIN (2400s)
+  var LIMITE_LAVAGEM_MIN = 40;      // Portal SGPA 929: LAVAGEM - HR (2400s)
   var LIMITE_POSTO_ABAST_MIN = 10;  // Tabela FLOW 901 - Abastecimento
   var LIMITE_POSTO_LUBRIF_MIN = 30; // Tabela FLOW 906 - Lubrificação
+  var LIMITE_VEL_VINHACA_KMH = 44;  // Alarme SGPA 11140: VINHACA_40 (>= 44 km/h)
+  var LIMITE_VEL_USINA_KMH = 23;    // Alarme SGPA 11480: ALARME_VEL_USINA_23KMH (>= 23 km/h)
   var LIMITE_OFFLINE_SEG = 600;     // >= 10 min sem comunicação = Offline / Chave Geral Desligada
+  var HISTERESE_TRANSITO_MS = 180 * 1000; // Até 3 min parado em cruzamento/porteira/lombada permanece na faixa
+  var EXPIRACAO_ORFAO_MS = 12 * 3600 * 1000; // Prune de frotas inativas há > 12h
 
   /* Cercas GPS oficiais reais da Usina Branco Peres (Fundo 25) e Base Fundo 14 (17 pontos medidos). */
   var CERCAS_BRANCO_PERES = [
@@ -309,6 +315,28 @@
     var h = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
       Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
     return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+  }
+
+  function calcularRumoGraus(a, b) {
+    if (!a || !b || !Number.isFinite(a.lat) || !Number.isFinite(a.lon) || !Number.isFinite(b.lat) || !Number.isFinite(b.lon)) {
+      return null;
+    }
+    var dist = distanciaKm(a, b);
+    if (dist === null || dist < 0.008) return null;
+    var lat1 = a.lat * Math.PI / 180;
+    var lat2 = b.lat * Math.PI / 180;
+    var dLon = (b.lon - a.lon) * Math.PI / 180;
+    var y = Math.sin(dLon) * Math.cos(lat2);
+    var x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+    var brng = Math.atan2(y, x) * 180 / Math.PI;
+    return ((Math.round(brng) % 360) + 360) % 360;
+  }
+
+  function rumoParaCardeal(graus) {
+    if (graus === null || graus === undefined || !Number.isFinite(Number(graus))) return '';
+    var dirs = ['N', 'NE', 'L', 'SE', 'S', 'SO', 'O', 'NO'];
+    var idx = Math.round((((Number(graus) % 360) + 360) % 360) / 45) % 8;
+    return dirs[idx];
   }
 
   var PRIORIDADE_SUBTIPO_CERCA = {
@@ -795,15 +823,38 @@
     }
 
     // 14) Movimentação real na Rodovia (EXIGE online, motor não desligado, estado não parado e velocidade >= 5 km/h)
+    //     + retorno automático pelo vetor GPS na operação 274 + histerese de até 180s em paradas breves (cruzamento/porteira)
+    var dBaseCtx = typeof info.distanciaBaseKm === 'number'
+      ? info.distanciaBaseKm
+      : (cicloAtual && typeof cicloAtual.distanciaBaseKm === 'number' ? cicloAtual.distanciaBaseKm : null);
+    var maxBaseCtx = typeof info.distanciaMaxBaseKm === 'number'
+      ? info.distanciaMaxBaseKm
+      : ((cicloAtual && cicloAtual.distanciaMaxBaseKm) || 0);
+    var aproximandoDaBase = dBaseCtx !== null && maxBaseCtx >= 2.5 && (maxBaseCtx - dBaseCtx) >= 0.75 &&
+      (!cicloAtual || typeof cicloAtual.distanciaBaseKm !== 'number' || dBaseCtx <= cicloAtual.distanciaBaseKm + 0.15 || faseAnt === FASES.VOLTA_VAZIO);
+    var jaFoiRocaOuDescarregou = !!(cicloAtual && (cicloAtual.descarregou || cicloAtual.esteveEmVolta || faseAnt === FASES.DESCARREGANDO || faseAnt === FASES.VOLTA_VAZIO || aproximandoDaBase));
+    var tratorMuitoPerto = tratorProximo && (tratorProximo.distanciaKm === null || tratorProximo.distanciaKm <= 0.35);
+    var emHistereseTransito = !emMovimentoReal && !offline && !motorOff && !estadoParado && !naUsina && !naBase &&
+      !tratorMuitoPerto && !emChuva && !emManutencaoOp && !emOficinaExternaOp && !emLavagemOp && !detectarPostoCombustivel(e, cerca) &&
+      (faseAnt === FASES.IDA_CARREGADO || faseAnt === FASES.VOLTA_VAZIO) &&
+      Boolean(agoraTs && cicloAtual && cicloAtual.ultimoMovimentoRodoviaTs && (agoraTs - cicloAtual.ultimoMovimentoRodoviaTs) <= HISTERESE_TRANSITO_MS);
+
     if (/\b(?:desloc\w*\s+vazio|retorno|voltando|volta\s+(?:para\s+)?base)\b/.test(op)) {
       if (emMovimentoReal) return FASES.VOLTA_VAZIO;
+      if (emHistereseTransito) return faseAnt;
       if (naUsina) return FASES.NA_USINA;
       if (naBase) return FASES.AGUARDANDO_CARREGAMENTO;
       return (emFundoRoca || tratorProximo) ? FASES.PARADO_ROCA : FASES.NA_USINA;
     }
 
     if (cod === '274' || /\b(?:transporte\s+(?:de\s+)?vinhac|desloc\w*\s+carregado|ida\s+carregado)\b/.test(op)) {
-      if (emMovimentoReal) return FASES.IDA_CARREGADO;
+      if (emMovimentoReal) {
+        if (jaFoiRocaOuDescarregou && !/\b(?:ida\s+carregado|desloc\w*\s+carregado)\b/.test(op)) {
+          return FASES.VOLTA_VAZIO;
+        }
+        return FASES.IDA_CARREGADO;
+      }
+      if (emHistereseTransito) return faseAnt;
       if (naUsina) return FASES.NA_USINA;
       if (naBase) return FASES.AGUARDANDO_CARREGAMENTO;
       return FASES.PARADO_ROCA;
@@ -821,9 +872,11 @@
     }
 
     if (emMovimentoReal) {
-      if (faseAnt === FASES.DESCARREGANDO || faseAnt === FASES.VOLTA_VAZIO) return FASES.VOLTA_VAZIO;
+      if (jaFoiRocaOuDescarregou) return FASES.VOLTA_VAZIO;
       return FASES.IDA_CARREGADO;
     }
+
+    if (emHistereseTransito) return faseAnt;
 
     if (naUsina) return FASES.NA_USINA;
     if (emFundoRoca || tratorProximo) return FASES.PARADO_ROCA;
@@ -925,6 +978,15 @@
       passouPosto: null,
       passouLavador: null,
       velocidade: 0,
+      rpm: 0,
+      rumoGraus: null,
+      rumoCardeal: '',
+      velMediaKmh: 0,
+      ultimoMovimentoRodoviaTs: 0,
+      esteveEmVolta: false,
+      paradaCurtaTransito: false,
+      distanciaBaseKm: null,
+      distanciaMaxBaseKm: 0,
       operacao: '',
       operador: '',
       localAtual: '',
@@ -964,7 +1026,7 @@
     function carregar() {
       if (!persistir) return;
       try {
-        var raw = localStorage.getItem(STORAGE_KEY);
+        var raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(STORAGE_KEY_LEGADO);
         if (!raw) return;
         var data = JSON.parse(raw);
         if (!data || typeof data !== 'object') return;
@@ -1123,18 +1185,35 @@
         }
 
         var ciclo = ativos.get(num);
+        var refBasePosCtx = baseFundo14Pos || (pos && distanciaKm(pos, CENTRO_BASE14_REAL) <= 80 ? CENTRO_BASE14_REAL : null);
+        var dBaseAtual = (pos && refBasePosCtx)
+          ? Number(distanciaKm(refBasePosCtx, pos).toFixed(2))
+          : (ciclo && typeof ciclo.distanciaBaseKm === 'number' ? ciclo.distanciaBaseKm : null);
+        var maxDistBaseCiclo = Math.max((ciclo && ciclo.distanciaMaxBaseKm) || 0, dBaseAtual || 0);
+
         var novaFase = classificarFase(e, ciclo, trator, {
           agoraTs: ts,
           cerca: cerca,
           naUsina: naUsinaCtx,
           naBase: naBaseCtx,
-          emFundoRoca: emFundoRocaCtx
+          emFundoRoca: emFundoRocaCtx,
+          distanciaBaseKm: dBaseAtual,
+          distanciaMaxBaseKm: maxDistBaseCiclo
         });
 
         if (!ciclo) {
           var nCiclo = (contadorCiclos.get(num) || 0) + 1;
           contadorCiclos.set(num, nCiclo);
           ciclo = criarCicloVazio(num, e.nome, nCiclo, ts, novaFase);
+          var durIni = Math.min(
+            8 * 3600 * 1000,
+            Math.max(Number(e.operacaoDuracaoMs) || 0, (Number(e.vlTempoSec) || 0) * 1000)
+          );
+          if (durIni > 0 && Object.prototype.hasOwnProperty.call(ciclo.tempos, novaFase)) {
+            ciclo.tempos[novaFase] = durIni;
+            ciclo.iniciadoEm = ts - durIni;
+            ciclo.faseInicioTs = ts - durIni;
+          }
           ativos.set(num, ciclo);
           mudou = true;
         } else {
@@ -1144,7 +1223,7 @@
           }
           ciclo.ultimoTs = ts;
 
-          var retornouBase = ciclo.descarregou &&
+          var retornouBase = (ciclo.descarregou || (ciclo.esteveEmVolta && (ciclo.distanciaMaxBaseKm || 0) >= 2.5)) &&
             (novaFase === FASES.AGUARDANDO_CARREGAMENTO || novaFase === FASES.CARREGANDO) &&
             ciclo.fase !== FASES.AGUARDANDO_CARREGAMENTO &&
             ciclo.fase !== FASES.CARREGANDO;
@@ -1188,16 +1267,33 @@
               historicoLavador.unshift(regLav);
               if (historicoLavador.length > 60) historicoLavador.length = 60;
             }
+            if (novaFase === FASES.CARREGANDO) {
+              ciclo.distanciaMaxBaseKm = dBaseAtual || 0;
+              ciclo.esteveEmVolta = false;
+              ciclo.descarregou = false;
+            }
+            if (novaFase === FASES.VOLTA_VAZIO) {
+              ciclo.esteveEmVolta = true;
+            }
             ciclo.fase = novaFase;
             ciclo.faseInicioTs = ts;
             mudou = true;
           }
         }
 
+        if (novaFase === FASES.VOLTA_VAZIO) {
+          ciclo.esteveEmVolta = true;
+        }
+
         if (pos) {
           if (ciclo.ultimaPos) {
             var dPasso = distanciaKm(ciclo.ultimaPos, pos);
             if (dPasso !== null && dPasso >= 0.005 && dPasso <= 15) {
+              var rg = calcularRumoGraus(ciclo.ultimaPos, pos);
+              if (rg !== null) {
+                ciclo.rumoGraus = rg;
+                ciclo.rumoCardeal = rumoParaCardeal(rg);
+              }
               ciclo.distanciaPercorridaKm = Number(((ciclo.distanciaPercorridaKm || 0) + dPasso).toFixed(3));
               ciclo.ultimoMovimentoTs = ts;
               mudou = true;
@@ -1251,6 +1347,7 @@
         ciclo.offline = offline;
         ciclo.atrasoSeg = calcularAtrasoSeg(e, ts);
         ciclo.motor = e.motor === false ? false : (e.motor === true ? true : null);
+        ciclo.naAreaUsina = !!naUsinaCtx;
 
         var fundoRotulo = extrairFundoRotulo(e);
         if (!naUsinaCtx && !naBaseCtx && novaFase !== FASES.OFICINA_EXTERNA && fundoRotulo && codF !== '14' && codF !== '25') {
@@ -1281,6 +1378,20 @@
         }
 
         ciclo.velocidade = offline ? 0 : Math.round(Number(e.velocidade || e.vlVelocidade || 0) || 0);
+        ciclo.rpm = offline ? 0 : Math.max(0, Math.round(Number(e.rpm || e.vlParametro4 || 0) || 0));
+        if (novaFase === FASES.IDA_CARREGADO || novaFase === FASES.VOLTA_VAZIO) {
+          if (ciclo.velocidade >= 5 && ciclo.motor !== false) {
+            ciclo.ultimoMovimentoRodoviaTs = ts;
+            ciclo.paradaCurtaTransito = false;
+            ciclo.velMediaKmh = ciclo.velMediaKmh > 5
+              ? Number((ciclo.velMediaKmh * 0.65 + ciclo.velocidade * 0.35).toFixed(1))
+              : ciclo.velocidade;
+          } else {
+            ciclo.paradaCurtaTransito = true;
+          }
+        } else {
+          ciclo.paradaCurtaTransito = false;
+        }
         ciclo.operacao = String(e.operacao || e.descOperacao || '').trim();
         var opFormatado = formatarNomeMotorista(e.operador || e.descFuncionario || e.descOperador || '');
         if (opFormatado || (e.operador !== undefined || e.descFuncionario !== undefined || e.descOperador !== undefined)) {
@@ -1309,6 +1420,17 @@
 
         ciclo.idEquipamento = e.id != null ? String(e.id) : num;
         ciclo.nome = e.nome || ciclo.nome;
+      }
+
+      // Prune automático de frotas órfãs (> 12h sem leitura em uma consulta completa de frota)
+      var qtdCaminhoesLote = lista.filter(ehCaminhaoVinhaca).length;
+      if (qtdCaminhoesLote >= 3) {
+        ativos.forEach(function (cAtivo, chaveAtivo) {
+          if (ts - (cAtivo.ultimoTs || ts) > EXPIRACAO_ORFAO_MS) {
+            ativos.delete(chaveAtivo);
+            mudou = true;
+          }
+        });
       }
 
       if (mudou || eventosFechados.length) salvar();
@@ -1341,7 +1463,7 @@
           var limP = (c.postoAtual && c.postoAtual.limiteMin) || LIMITE_POSTO_ABAST_MIN;
           progressoFase = Math.min(1, tempoFaseAtualMs / (limP * 60 * 1000));
         } else if (c.fase === FASES.LAVAGEM) {
-          progressoFase = Math.min(1, tempoFaseAtualMs / (20 * 60 * 1000));
+          progressoFase = Math.min(1, tempoFaseAtualMs / (LIMITE_LAVAGEM_MIN * 60 * 1000));
         } else if (c.fase === FASES.IDA_CARREGADO) {
           if (typeof c.distanciaBaseKm === 'number' && c.distanciaBaseKm > 0.05) {
             var refKmIda = Math.max(8, c.distanciaMaxBaseKm || 12);
@@ -1364,6 +1486,31 @@
         if (c.fase === FASES.POSTO_COMBUSTIVEL && c.postoAtual) {
           alertaPosto = tempoFaseAtualMs >= (c.postoAtual.limiteMin || 10) * 60 * 1000;
         }
+        var alertaLavagem = c.fase === FASES.LAVAGEM && tempoFaseAtualMs >= LIMITE_LAVAGEM_MIN * 60 * 1000;
+        var naAreaUsinaVel = !!c.naAreaUsina || c.fase === FASES.NA_USINA || c.fase === FASES.POSTO_COMBUSTIVEL ||
+          c.fase === FASES.LAVAGEM || c.fase === FASES.OFICINA_USINA;
+        var limVel = naAreaUsinaVel ? LIMITE_VEL_USINA_KMH : LIMITE_VEL_VINHACA_KMH;
+        var velAtual = Number(c.velocidade) || 0;
+        var alertaVelocidade = !c.offline && velAtual >= limVel;
+
+        var etaMin = null;
+        if (c.fase === FASES.IDA_CARREGADO) {
+          var velRefIda = Math.max(18, Number(c.velMediaKmh) || velAtual || 32);
+          if (typeof c.distanciaBaseKm === 'number' && c.distanciaBaseKm > 0.05) {
+            var distAlvoIda = Math.max(8, c.distanciaMaxBaseKm || 10);
+            var distRestIda = Math.max(0.3, distAlvoIda - c.distanciaBaseKm);
+            etaMin = Math.max(1, Math.round((distRestIda / velRefIda) * 60));
+          } else {
+            etaMin = Math.max(1, Math.round(24 * Math.max(0.05, 1 - progressoFase)));
+          }
+        } else if (c.fase === FASES.VOLTA_VAZIO) {
+          var velRefVolta = Math.max(20, Number(c.velMediaKmh) || velAtual || 38);
+          if (typeof c.distanciaBaseKm === 'number' && c.distanciaBaseKm > 0.1) {
+            etaMin = Math.max(1, Math.round((c.distanciaBaseKm / velRefVolta) * 60));
+          } else {
+            etaMin = Math.max(1, Math.round(20 * Math.max(0.05, 1 - progressoFase)));
+          }
+        }
 
         out.push(Object.assign({}, c, {
           temposVivos: temposVivos,
@@ -1371,7 +1518,11 @@
           totalMs: totalMs,
           progressoFase: progressoFase,
           alertaCarregamento: c.fase === FASES.CARREGANDO && tempoFaseAtualMs >= LIMITE_CARREGAMENTO_MIN * 60 * 1000,
+          alertaLavagem: alertaLavagem,
           alertaPosto: alertaPosto,
+          alertaVelocidade: alertaVelocidade,
+          limiteVelocidadeKmh: limVel,
+          etaMin: etaMin,
           metaFase: FASE_META[c.fase] || FASE_META.na_usina
         }));
       });
@@ -1391,7 +1542,10 @@
       historicoLavador.length = 0;
       contadorCiclos.clear();
       if (persistir) {
-        try { localStorage.removeItem(STORAGE_KEY); } catch (_err) { /* ignore */ }
+        try {
+          localStorage.removeItem(STORAGE_KEY);
+          localStorage.removeItem(STORAGE_KEY_LEGADO);
+        } catch (_err) { /* ignore */ }
       }
     }
 
@@ -1675,11 +1829,18 @@
     CENTRO_BASE14_REAL: CENTRO_BASE14_REAL,
     LISTA_TRATORES_OFICIAIS: LISTA_TRATORES_OFICIAIS,
     LIMITE_CARREGAMENTO_MIN: LIMITE_CARREGAMENTO_MIN,
+    LIMITE_LAVAGEM_MIN: LIMITE_LAVAGEM_MIN,
     LIMITE_POSTO_ABAST_MIN: LIMITE_POSTO_ABAST_MIN,
     LIMITE_POSTO_LUBRIF_MIN: LIMITE_POSTO_LUBRIF_MIN,
+    LIMITE_VEL_VINHACA_KMH: LIMITE_VEL_VINHACA_KMH,
+    LIMITE_VEL_USINA_KMH: LIMITE_VEL_USINA_KMH,
     LIMITE_OFFLINE_SEG: LIMITE_OFFLINE_SEG,
+    HISTERESE_TRANSITO_MS: HISTERESE_TRANSITO_MS,
+    EXPIRACAO_ORFAO_MS: EXPIRACAO_ORFAO_MS,
     formatarNomeMotorista: formatarNomeMotorista,
     coordsDoEquipamento: coordsDoEquipamento,
+    calcularRumoGraus: calcularRumoGraus,
+    rumoParaCardeal: rumoParaCardeal,
     detectarCercaBrancoPeres: detectarCercaBrancoPeres,
     ehCaminhaoVinhaca: ehCaminhaoVinhaca,
     ehTratorVinhaca: ehTratorVinhaca,

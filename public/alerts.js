@@ -1689,12 +1689,13 @@
     const hReg = reg.geohash != null ? String(reg.geohash).trim().toLowerCase() : '';
     const latReg = extrairCoordNum(reg.vlLatitude ?? reg.nrLatitude ?? reg.latitude ?? reg.lat);
     const lonReg = extrairCoordNum(reg.vlLongitude ?? reg.nrLongitude ?? reg.longitude ?? reg.lng ?? reg.lon);
+    const geoAnt = geoPorEquipamento.get(id) || {};
+    const geohashMudouSemCoord = !!(hReg && latReg === null && lonReg === null && hReg !== (geoAnt.geohash || ''));
     if (hReg || (latReg !== null && lonReg !== null)) {
-      const geoAnt = geoPorEquipamento.get(id) || {};
       geoPorEquipamento.set(id, {
         geohash: hReg || geoAnt.geohash || '',
-        lat: latReg !== null ? latReg : (geoAnt.lat ?? null),
-        lon: lonReg !== null ? lonReg : (geoAnt.lon ?? null),
+        lat: latReg !== null ? latReg : (geohashMudouSemCoord ? null : (geoAnt.lat ?? null)),
+        lon: lonReg !== null ? lonReg : (geohashMudouSemCoord ? null : (geoAnt.lon ?? null)),
         vistoEm: agora(),
       });
     }
@@ -1748,24 +1749,43 @@
       lon: null,
       geohash: '',
       tsEquipamento: 0,
+      operacaoDuracaoMs: 0,
+      vlTempoSec: 0,
       vistoEm: 0,
     }, anterior, candidato);
+    const opBrutaReg = reg.descOperacao !== undefined ? (reg.descOperacao != null ? String(reg.descOperacao) : '') : null;
+    const mudouOpV = opBrutaReg !== null && norm(opBrutaReg) !== norm(anterior.operacao || '');
     if (reg.descOperacao !== undefined || (reg.cdOperacao !== undefined && reg.cdOperacao !== null)) {
       v.operacao = reg.descOperacao != null ? String(reg.descOperacao) : '';
       v.cdOperacao = String(reg.cdOperacao || '');
     }
-    const rawOp = origem === 'telemetria' ? reg.descFuncionario : reg.descOperador;
+    if (frotaExist.operacaoTs && frotaExist.operacaoTs > 0 && !mudouOpV) {
+      v.operacaoDuracaoMs = Math.max(0, agora() - frotaExist.operacaoTs);
+    } else if (mudouOpV) {
+      v.operacaoDuracaoMs = 0;
+    }
+    const vlTempoSecNum = Number(reg.vlTempoSec);
+    if (Number.isFinite(vlTempoSecNum) && vlTempoSecNum > 0) {
+      v.vlTempoSec = vlTempoSecNum;
+      v.operacaoDuracaoMs = Math.max(Number(v.operacaoDuracaoMs) || 0, vlTempoSecNum * 1000);
+    }
+    const rawOp = (reg.descFuncionario !== undefined && reg.descFuncionario !== null)
+      ? reg.descFuncionario
+      : reg.descOperador;
     if (rawOp !== undefined && rawOp !== null) {
       v.operador = nomeOperador(rawOp) || (/\b(?:patio\s+oficina|31009998)\b/i.test(String(rawOp)) ? 'Pátio Oficina' : '');
     }
     if (reg.descEstado) v.estadoTxt = String(reg.descEstado);
     if (reg.cdEstado !== undefined) v.cdEstado = String(reg.cdEstado);
     if (reg.descGrupoOperacao) v.grupoOperacao = String(reg.descGrupoOperacao);
-    if (origem === 'telemetria') {
+    if (reg.vlVelocidade !== undefined && reg.vlVelocidade !== null && String(reg.vlVelocidade).trim() !== '') {
       v.velocidade = valorMedido(reg.vlVelocidade);
+    }
+    if (reg.vlParametro4 !== undefined && reg.vlParametro4 !== null && String(reg.vlParametro4).trim() !== '') {
       v.rpm = num(reg.vlParametro4);
-      v.motor = String(reg.vlEd1 || '0') === '1';
-      v.atraso = segundosAtraso(reg.vlTempoSemComunicacao);
+    }
+    if (reg.vlEd1 !== undefined && reg.vlEd1 !== null && String(reg.vlEd1).trim() !== '') {
+      v.motor = String(reg.vlEd1) === '1';
     }
     if (reg.fgMonitoramentoAtivo != null) v.ativo = String(reg.fgMonitoramentoAtivo);
     if (reg.cdFazenda !== undefined && reg.cdFazenda !== null) {
@@ -1787,9 +1807,18 @@
     }
     const ts = timestampEquipamento(reg.dtHrLocal);
     if (ts) v.tsEquipamento = ts;
+    if (reg.vlTempoSemComunicacao !== undefined && reg.vlTempoSemComunicacao !== null && String(reg.vlTempoSemComunicacao).trim() !== '') {
+      v.atraso = segundosAtraso(reg.vlTempoSemComunicacao);
+    } else if (ts > 0 && Math.abs(agora() - ts) <= 180000) {
+      v.atraso = Math.max(0, Math.floor((agora() - ts) / 1000));
+    }
+    const hashMudouEmV = !!(hReg && latReg === null && lonReg === null && hReg !== (v.geohash || ''));
     if (latReg !== null && lonReg !== null) {
       v.lat = latReg;
       v.lon = lonReg;
+    } else if (geohashMudouSemCoord || hashMudouEmV) {
+      v.lat = null;
+      v.lon = null;
     } else if ((v.lat == null || v.lon == null) && geoCache.lat != null && geoCache.lon != null) {
       v.lat = geoCache.lat;
       v.lon = geoCache.lon;
