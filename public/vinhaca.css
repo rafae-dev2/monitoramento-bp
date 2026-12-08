@@ -2501,42 +2501,344 @@
   font-size: 12.5px;
 }
 
+/* ==================== MODO AUTOMATIZADO + DOCK FLUTUANTE (OFICINA 986 · LAVADOR 929 · POSTO 901/906) ==================== */
+.vh-body {
+  padding-bottom: 78px;
+}
+
+.vh-usina-stations-grid.hide {
+  display: none !important;
+}
+
+.vh-usina-stations-grid[data-abertas="1"] {
+  grid-template-columns: minmax(320px, 600px);
+  justify-content: center;
+}
+
+.vh-usina-stations-grid[data-abertas="2"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.vh-usina-stations-grid[data-abertas="3"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.vh-oficina-panel.station-minimizada,
+.vh-lavador-panel.station-minimizada,
+.vh-posto-panel.station-minimizada {
+  display: none !important;
+}
+
+.vh-oficina-panel.station-auto-open,
+.vh-lavador-panel.station-auto-open,
+.vh-posto-panel.station-auto-open {
+  animation: vhStationReveal 0.42s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+@keyframes vhStationReveal {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.vh-station-header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vh-station-min-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.88);
+  color: #cbd5e1;
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.vh-station-min-btn:hover {
+  background: rgba(51, 65, 85, 0.96);
+  border-color: rgba(250, 204, 21, 0.65);
+  color: #f8fafc;
+}
+
+.vh-station-min-btn.hide {
+  display: none !important;
+}
+
+.vh-floating-dock {
+  position: fixed;
+  right: 18px;
+  bottom: 14px;
+  z-index: 980;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 16px;
+  background: rgba(7, 13, 24, 0.86);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  animation: vhDockSlideUp 0.32s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.vh-floating-dock.hide {
+  display: none !important;
+}
+
+@keyframes vhDockSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.vh-dock-auto-tag {
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  color: #6ee7b7;
+  user-select: none;
+}
+
+.vh-dock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.92);
+  color: #f1f5f9;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.vh-dock-pill.hide {
+  display: none !important;
+}
+
+.vh-dock-pill:hover {
+  transform: translateY(-2px);
+  background: rgba(30, 41, 59, 0.98);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+}
+
+.vh-dock-pill.oficina {
+  border-color: rgba(248, 113, 113, 0.42);
+}
+
+.vh-dock-pill.oficina:hover {
+  border-color: rgba(248, 113, 113, 0.85);
+}
+
+.vh-dock-pill.lavador {
+  border-color: rgba(34, 211, 238, 0.42);
+}
+
+.vh-dock-pill.lavador:hover {
+  border-color: rgba(34, 211, 238, 0.85);
+}
+
+.vh-dock-pill.posto {
+  border-color: rgba(251, 191, 36, 0.42);
+}
+
+.vh-dock-pill.posto:hover {
+  border-color: rgba(251, 191, 36, 0.85);
+}
+
+.vh-dock-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: #34d399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.7);
+}
+
+.vh-dock-pill.oficina .vh-dock-dot {
+  background: #f87171;
+  box-shadow: 0 0 8px rgba(248, 113, 113, 0.6);
+}
+
+.vh-dock-pill.lavador .vh-dock-dot {
+  background: #22d3ee;
+  box-shadow: 0 0 8px rgba(34, 211, 238, 0.6);
+}
+
+.vh-dock-pill.posto .vh-dock-dot {
+  background: #fbbf24;
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.6);
+}
+
+.vh-dock-ico {
+  font-size: 15px;
+  line-height: 1;
+}
+
+.vh-dock-info {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.vh-dock-info b {
+  font-size: 11px;
+  font-weight: 800;
+  color: #f8fafc;
+  white-space: nowrap;
+}
+
+.vh-dock-info small {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
 /* ==================== MODO TV / WIDESCREEN (>= 1680px) ==================== */
 @media (min-width: 1680px) {
   .vh-title { font-size: 19px; }
   .vh-kpi-val { font-size: 22px; }
   .vh-world { grid-template-columns: 390px minmax(520px, 1fr) 420px; }
-  .vh-usina-grid { grid-template-columns: 350px 1fr; }
+  .vh-usina-grid { grid-template-columns: 340px 1fr; }
   .vh-cidade-grid { grid-template-columns: 480px 1fr; }
-  .vh-cidade-img { height: 280px; max-width: 450px; }
-  .vh-usina-img { height: 210px; }
+  .vh-cidade-img { height: 270px; max-width: 450px; }
+  .vh-usina-img { height: 196px; }
   .vh-station-img,
-  .vh-posto-img { height: 218px; max-width: 360px; }
-  .vh-base-building { height: 245px; }
-  .vh-bay-truck-slot .vh-truck-img-raw { width: 224px; }
-  .vh-truck-img-raw { width: 224px; max-height: 94px; }
-  .vh-hud-bubble { width: 256px; font-size: 11.5px; }
+  .vh-posto-img { height: 212px; max-width: 350px; }
+  .vh-base-building { height: 235px; }
+  .vh-bay-truck-slot .vh-truck-img-raw { width: 220px; }
+  .vh-truck-img-raw { width: 220px; max-height: 92px; }
+  .vh-hud-bubble { width: 252px; font-size: 11.5px; }
   .vh-table { font-size: 13px; }
+  .vh-floating-dock { right: 22px; bottom: 18px; padding: 8px 12px; gap: 10px; }
+  .vh-dock-info b { font-size: 12px; }
+  .vh-dock-info small { font-size: 10.5px; }
 }
 
-/* Modo TV dedicado acionado pelo botão 📺 Modo TV */
+/* ==================== OTIMIZAÇÃO DEDICADA PARA TV EM TELA CHEIA (1080p / 4K) ==================== */
 #vinhaca-overlay.modo-tv .vh-filter-pill,
-#vinhaca-overlay.modo-tv .vh-sub {
+#vinhaca-overlay.modo-tv .vh-sub,
+#vinhaca-overlay.em-tela-cheia .vh-filter-pill,
+#vinhaca-overlay.em-tela-cheia .vh-sub {
   display: none;
 }
 
-#vinhaca-overlay.modo-tv .vh-title {
+#vinhaca-overlay.modo-tv .vh-head,
+#vinhaca-overlay.em-tela-cheia .vh-head {
+  padding: 7px 16px;
+}
+
+#vinhaca-overlay.modo-tv .vh-title,
+#vinhaca-overlay.em-tela-cheia .vh-title {
+  font-size: 19px;
+}
+
+#vinhaca-overlay.modo-tv .vh-kpis,
+#vinhaca-overlay.em-tela-cheia .vh-kpis {
+  padding: 6px 16px;
+  gap: 7px;
+  display: flex;
+  flex-wrap: nowrap;
+}
+
+#vinhaca-overlay.modo-tv .vh-kpi,
+#vinhaca-overlay.em-tela-cheia .vh-kpi {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 5px 9px;
+}
+
+#vinhaca-overlay.modo-tv .vh-kpi-val,
+#vinhaca-overlay.em-tela-cheia .vh-kpi-val {
   font-size: 20px;
 }
 
-#vinhaca-overlay.modo-tv .vh-kpi-val {
-  font-size: 23px;
+#vinhaca-overlay.modo-tv .vh-body,
+#vinhaca-overlay.em-tela-cheia .vh-body {
+  padding: 9px 16px 74px;
+  gap: 9px;
+}
+
+#vinhaca-overlay.modo-tv .vh-usina-panel,
+#vinhaca-overlay.em-tela-cheia .vh-usina-panel {
+  padding: 9px 12px;
+  gap: 7px;
+}
+
+#vinhaca-overlay.modo-tv .vh-usina-visual,
+#vinhaca-overlay.em-tela-cheia .vh-usina-visual {
+  min-height: 152px;
+  padding: 5px 6px 28px;
+}
+
+#vinhaca-overlay.modo-tv .vh-usina-img,
+#vinhaca-overlay.em-tela-cheia .vh-usina-img {
+  height: 150px;
+}
+
+#vinhaca-overlay.modo-tv .vh-lane,
+#vinhaca-overlay.em-tela-cheia .vh-lane,
+#vinhaca-overlay.modo-tv .vh-lane.volta,
+#vinhaca-overlay.em-tela-cheia .vh-lane.volta {
+  min-height: 296px;
+}
+
+#vinhaca-overlay.modo-tv .vh-bay-scene,
+#vinhaca-overlay.em-tela-cheia .vh-bay-scene {
+  min-height: 192px;
+}
+
+#vinhaca-overlay.modo-tv .vh-base-building,
+#vinhaca-overlay.em-tela-cheia .vh-base-building {
+  height: 190px;
+}
+
+#vinhaca-overlay.modo-tv .vh-unload-stage,
+#vinhaca-overlay.em-tela-cheia .vh-unload-stage {
+  min-height: 240px;
 }
 
 /* ==================== TABLET (<= 1180px) ==================== */
 @media (max-width: 1180px) {
-  .vh-usina-stations-grid {
+  #vinhaca-overlay.modo-tv .vh-kpis,
+  #vinhaca-overlay.em-tela-cheia .vh-kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  }
+  .vh-usina-stations-grid,
+  .vh-usina-stations-grid[data-abertas="1"],
+  .vh-usina-stations-grid[data-abertas="2"],
+  .vh-usina-stations-grid[data-abertas="3"] {
     grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    justify-content: stretch;
   }
   .vh-cidade-grid {
     grid-template-columns: 1fr;
@@ -2556,6 +2858,10 @@
   }
   .vh-grid-bottom {
     grid-template-columns: 1fr;
+  }
+  .vh-floating-dock {
+    right: 12px;
+    bottom: 12px;
   }
 }
 
@@ -2579,7 +2885,9 @@
     padding: 6px 9px;
     font-size: 11px;
   }
-  .vh-kpis {
+  .vh-kpis,
+  #vinhaca-overlay.modo-tv .vh-kpis,
+  #vinhaca-overlay.em-tela-cheia .vh-kpis {
     padding: 8px 12px;
     grid-template-columns: repeat(2, 1fr);
     gap: 6px;
@@ -2587,14 +2895,19 @@
   .vh-kpi-val {
     font-size: 16px;
   }
-  .vh-body {
-    padding: 10px 10px 24px;
+  .vh-body,
+  #vinhaca-overlay.modo-tv .vh-body,
+  #vinhaca-overlay.em-tela-cheia .vh-body {
+    padding: 10px 10px 88px;
     gap: 10px;
   }
   .vh-usina-grid {
     grid-template-columns: 1fr;
   }
-  .vh-usina-stations-grid {
+  .vh-usina-stations-grid,
+  .vh-usina-stations-grid[data-abertas="1"],
+  .vh-usina-stations-grid[data-abertas="2"],
+  .vh-usina-stations-grid[data-abertas="3"] {
     grid-template-columns: 1fr;
   }
   .vh-usina-bay-grid {
@@ -2649,5 +2962,36 @@
   }
   .vh-load-crono {
     font-size: 20px;
+  }
+  .vh-floating-dock {
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    justify-content: center;
+    padding: 6px 7px;
+    gap: 6px;
+    border-radius: 14px;
+  }
+  .vh-dock-auto-tag {
+    display: none;
+  }
+  .vh-dock-pill {
+    flex: 1 1 0;
+    justify-content: center;
+    padding: 6px 7px;
+    gap: 5px;
+    min-height: 40px;
+  }
+  .vh-dock-dot {
+    display: none;
+  }
+  .vh-dock-ico {
+    font-size: 14px;
+  }
+  .vh-dock-info b {
+    font-size: 10px;
+  }
+  .vh-dock-info small {
+    font-size: 9px;
   }
 }

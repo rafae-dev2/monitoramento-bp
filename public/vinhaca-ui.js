@@ -19,6 +19,7 @@
   var modoSimulacao = false;
   var modoTv = false;
   var modoAmbiente = 'auto'; // 'auto' | 'dia' | 'entardecer' | 'noite'
+  var estacoesExpandidasManual = { oficina: false, lavador: false, posto: false };
   var modoPaginaDedicada = false;
   var velocidadeSim = 20;
   var aberto = false;
@@ -678,12 +679,27 @@
     }
   }
 
+  function sincronizarEstadoTelaCheia() {
+    if (!overlayEl) return;
+    var fsAtivo = !!(document.fullscreenElement || document.webkitFullscreenElement);
+    overlayEl.classList.toggle('em-tela-cheia', fsAtivo);
+    var btnFs = overlayEl.querySelector('#vh-btn-fs');
+    if (btnFs) {
+      btnFs.classList.toggle('ativo', fsAtivo);
+      btnFs.textContent = fsAtivo ? '🗗 Sair Tela Cheia' : '⛶ Tela Cheia';
+    }
+  }
+
   function alternarTelaCheia() {
     try {
-      if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
+      var fsAtual = document.fullscreenElement || document.webkitFullscreenElement;
+      if (!fsAtual) {
+        var el = document.documentElement;
+        if (el.requestFullscreen) el.requestFullscreen();
+        else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
       } else {
-        document.exitFullscreen && document.exitFullscreen();
+        if (document.exitFullscreen) document.exitFullscreen();
+        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
       }
     } catch (_err) { /* ignore */ }
   }
@@ -809,11 +825,11 @@
       '        </div>',
       '      </div>',
       '    </section>',
-      '    <div class="vh-usina-stations-grid">',
-      '      <section class="vh-oficina-panel" id="vh-oficina-panel">',
+      '    <div class="vh-usina-stations-grid hide" id="vh-usina-stations-grid">',
+      '      <section class="vh-oficina-panel station-minimizada" id="vh-oficina-panel">',
       '        <div class="vh-zone-header">',
       '          <span class="vh-zone-title">🔧 Oficina Mecânica da Usina (986 · 903 · 938)</span>',
-      '          <span class="vh-zone-badge" id="vh-oficina-badge">BAIA LIVRE</span>',
+      '          <span class="vh-station-header-right"><span class="vh-zone-badge" id="vh-oficina-badge">BAIA LIVRE</span><button type="button" class="vh-station-min-btn hide" id="vh-oficina-min-btn" data-station-min="oficina" title="Minimizar para o dock flutuante" aria-label="Minimizar Oficina">—</button></span>',
       '        </div>',
       '        <div id="vh-oficina-hud-slot"></div>',
       '        <div class="vh-station-scene vh-oficina-scene">',
@@ -825,10 +841,10 @@
       '          <div class="vh-station-log" id="vh-oficina-list"></div>',
       '        </div>',
       '      </section>',
-      '      <section class="vh-lavador-panel" id="vh-lavador-panel">',
+      '      <section class="vh-lavador-panel station-minimizada" id="vh-lavador-panel">',
       '        <div class="vh-zone-header">',
       '          <span class="vh-zone-title">🚿 Lavador da Usina (929)</span>',
-      '          <span class="vh-zone-badge" id="vh-lavador-badge">BAIA LIVRE</span>',
+      '          <span class="vh-station-header-right"><span class="vh-zone-badge" id="vh-lavador-badge">BAIA LIVRE</span><button type="button" class="vh-station-min-btn hide" id="vh-lavador-min-btn" data-station-min="lavador" title="Minimizar para o dock flutuante" aria-label="Minimizar Lavador">—</button></span>',
       '        </div>',
       '        <div id="vh-lavador-hud-slot"></div>',
       '        <div class="vh-station-scene vh-lavador-scene">',
@@ -840,10 +856,10 @@
       '          <div class="vh-station-log" id="vh-lavador-log"></div>',
       '        </div>',
       '      </section>',
-      '      <section class="vh-posto-panel" id="vh-posto-panel">',
+      '      <section class="vh-posto-panel station-minimizada" id="vh-posto-panel">',
       '        <div class="vh-zone-header">',
       '          <span class="vh-zone-title">⛽ Posto de Combustível &amp; Lubrificação (901 / 906)</span>',
-      '          <span class="vh-zone-badge" id="vh-posto-badge">BAIA LIVRE</span>',
+      '          <span class="vh-station-header-right"><span class="vh-zone-badge" id="vh-posto-badge">BAIA LIVRE</span><button type="button" class="vh-station-min-btn hide" id="vh-posto-min-btn" data-station-min="posto" title="Minimizar para o dock flutuante" aria-label="Minimizar Posto">—</button></span>',
       '        </div>',
       '        <div id="vh-posto-hud-slot"></div>',
       '        <div class="vh-posto-scene">',
@@ -945,15 +961,57 @@
       '      <div class="vh-table-wrap" id="vh-tabela-hist"></div>',
       '    </section>',
       '  </div>',
+      '</div>',
+      '<!-- DOCK FLUTUANTE AUTOMATIZADO: Oficina (986), Lavador (929) e Posto (901/906) minimizados até houver apontamento -->',
+      '<div class="vh-floating-dock" id="vh-floating-dock" role="region" aria-label="Estações da Usina minimizadas (modo automatizado)">',
+      '  <span class="vh-dock-auto-tag" title="Modo automatizado: abre sozinho quando houver caminhão apontado">AUTO</span>',
+      '  <button type="button" class="vh-dock-pill oficina" id="vh-dock-oficina" data-station-toggle="oficina" title="Oficina Mecânica (986) — abre automaticamente ao apontar manutenção na Usina. Clique para abrir manualmente.">',
+      '    <span class="vh-dock-dot" aria-hidden="true"></span>',
+      '    <span class="vh-dock-ico" aria-hidden="true">🔧</span>',
+      '    <span class="vh-dock-info"><b>Oficina 986</b><small id="vh-dock-oficina-sub">Livre</small></span>',
+      '  </button>',
+      '  <button type="button" class="vh-dock-pill lavador" id="vh-dock-lavador" data-station-toggle="lavador" title="Lavador da Usina (929) — abre automaticamente ao apontar lavagem. Clique para abrir manualmente.">',
+      '    <span class="vh-dock-dot" aria-hidden="true"></span>',
+      '    <span class="vh-dock-ico" aria-hidden="true">🚿</span>',
+      '    <span class="vh-dock-info"><b>Lavador 929</b><small id="vh-dock-lavador-sub">Livre</small></span>',
+      '  </button>',
+      '  <button type="button" class="vh-dock-pill posto" id="vh-dock-posto" data-station-toggle="posto" title="Posto de Combustível & Lubrificação (901/906) — abre automaticamente ao apontar abastecimento. Clique para abrir manualmente.">',
+      '    <span class="vh-dock-dot" aria-hidden="true"></span>',
+      '    <span class="vh-dock-ico" aria-hidden="true">⛽</span>',
+      '    <span class="vh-dock-info"><b>Posto 901/906</b><small id="vh-dock-posto-sub">Livre</small></span>',
+      '  </button>',
       '</div>'
     ].join('');
 
     document.body.appendChild(div);
     overlayEl = div;
 
-    // Delegação única para focar equipamento no mapa sem recriar listeners a cada 1s
+    // Delegação única para dock automatizado e foco no mapa sem recriar listeners a cada 1s
     div.addEventListener('click', function (ev) {
-      if (modoSimulacao || !ev.target || typeof ev.target.closest !== 'function') return;
+      if (!ev.target || typeof ev.target.closest !== 'function') return;
+      var btnToggle = ev.target.closest('[data-station-toggle]');
+      if (btnToggle) {
+        var stKey = btnToggle.getAttribute('data-station-toggle');
+        if (stKey && Object.prototype.hasOwnProperty.call(estacoesExpandidasManual, stKey)) {
+          estacoesExpandidasManual[stKey] = true;
+          renderizar();
+          var gridAlvo = overlayEl.querySelector('#vh-usina-stations-grid');
+          if (gridAlvo && typeof gridAlvo.scrollIntoView === 'function') {
+            gridAlvo.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          }
+        }
+        return;
+      }
+      var btnMin = ev.target.closest('[data-station-min]');
+      if (btnMin) {
+        var minKey = btnMin.getAttribute('data-station-min');
+        if (minKey && Object.prototype.hasOwnProperty.call(estacoesExpandidasManual, minKey)) {
+          estacoesExpandidasManual[minKey] = false;
+          renderizar();
+        }
+        return;
+      }
+      if (modoSimulacao) return;
       var alvo = ev.target.closest('[data-eq]');
       if (alvo) {
         focarNoMapa(alvo.getAttribute('data-eq'));
@@ -963,6 +1021,9 @@
     var btnFechar = div.querySelector('#vh-btn-fechar');
     if (btnFechar) btnFechar.addEventListener('click', fechar);
     div.querySelector('#vh-btn-fs').addEventListener('click', alternarTelaCheia);
+    document.addEventListener('fullscreenchange', sincronizarEstadoTelaCheia);
+    document.addEventListener('webkitfullscreenchange', sincronizarEstadoTelaCheia);
+    sincronizarEstadoTelaCheia();
     div.querySelector('#vh-btn-tv').addEventListener('click', function () {
       modoTv = !modoTv;
       overlayEl.classList.toggle('modo-tv', modoTv);
@@ -1789,6 +1850,68 @@
           '</span>';
       }).join('')
       : '<span class="vh-wait-empty" style="padding:6px;">Nenhuma passagem registrada em 901/906 neste turno.</span>';
+
+    // 4C.1) MODO AUTOMATIZADO + DOCK FLUTUANTE (Oficina 986 · Lavador 929 · Posto 901/906)
+    // Estações livres ficam minimizadas flutuando; assim que um caminhão apontar 986/929/901/906, abrem automaticamente!
+    var stationsGrid = overlayEl.querySelector('#vh-usina-stations-grid');
+    var floatingDock = overlayEl.querySelector('#vh-floating-dock');
+    var cfgEstacoes = [
+      {
+        chave: 'oficina',
+        panel: oficinaPanel,
+        ativa: oficinaLista.length > 0,
+        minBtn: overlayEl.querySelector('#vh-oficina-min-btn'),
+        dockBtn: overlayEl.querySelector('#vh-dock-oficina'),
+        dockSub: overlayEl.querySelector('#vh-dock-oficina-sub'),
+        subTxt: 'Livre'
+      },
+      {
+        chave: 'lavador',
+        panel: lavadorPanel,
+        ativa: lavadorLista.length > 0,
+        minBtn: overlayEl.querySelector('#vh-lavador-min-btn'),
+        dockBtn: overlayEl.querySelector('#vh-dock-lavador'),
+        dockSub: overlayEl.querySelector('#vh-dock-lavador-sub'),
+        subTxt: historicoLavador.length ? ('Livre · ' + historicoLavador.length + ' hoje') : 'Livre'
+      },
+      {
+        chave: 'posto',
+        panel: postoPanel,
+        ativa: noPostoLista.length > 0,
+        minBtn: overlayEl.querySelector('#vh-posto-min-btn'),
+        dockBtn: overlayEl.querySelector('#vh-dock-posto'),
+        dockSub: overlayEl.querySelector('#vh-dock-posto-sub'),
+        subTxt: historicoPosto.length ? ('Livre · ' + historicoPosto.length + ' hoje') : 'Livre'
+      }
+    ];
+    var qtdAbertas = 0;
+    var qtdMinimizadas = 0;
+    for (var stIdx = 0; stIdx < cfgEstacoes.length; stIdx += 1) {
+      var st = cfgEstacoes[stIdx];
+      var visivel = st.ativa || !!estacoesExpandidasManual[st.chave];
+      if (visivel) qtdAbertas += 1;
+      else qtdMinimizadas += 1;
+      if (st.panel) {
+        st.panel.classList.toggle('station-minimizada', !visivel);
+        st.panel.classList.toggle('station-auto-open', st.ativa);
+      }
+      if (st.minBtn) {
+        st.minBtn.classList.toggle('hide', st.ativa || !visivel);
+      }
+      if (st.dockBtn) {
+        st.dockBtn.classList.toggle('hide', visivel);
+      }
+      if (st.dockSub) {
+        st.dockSub.textContent = st.subTxt;
+      }
+    }
+    if (stationsGrid) {
+      stationsGrid.classList.toggle('hide', qtdAbertas === 0);
+      stationsGrid.dataset.abertas = String(qtdAbertas);
+    }
+    if (floatingDock) {
+      floatingDock.classList.toggle('hide', qtdMinimizadas === 0);
+    }
 
     // 4D) CIDADE — OFICINA EXTERNA / TERCEIROS (948): OCULTA por padrão, aparece automaticamente quando houver apontamento 948!
     var cidadePanel = overlayEl.querySelector('#vh-cidade-panel');
