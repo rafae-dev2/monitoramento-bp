@@ -2347,18 +2347,18 @@
   }
 
   var VOZES_GEMINI_BR = [
-    { id: 'Kore', nome: 'Kore — Firme e Comandante (Recomendada Coa / Rádio)', genero: 'feminina' },
-    { id: 'Aoede', nome: 'Aoede — Natural, Clara e Fluida (Recomendada Geral)', genero: 'feminina' },
-    { id: 'Puck', nome: 'Puck — Ágil e Dinâmica (Recomendada Flow)', genero: 'masculina' },
-    { id: 'Charon', nome: 'Charon — Grave, Sóbria e Informativa', genero: 'masculina' },
-    { id: 'Fenrir', nome: 'Fenrir — Energética (Alta Presença / Críticos)', genero: 'masculina' },
-    { id: 'Leda', nome: 'Leda — Serena, Limpa e Suave', genero: 'feminina' },
-    { id: 'Zephyr', nome: 'Zephyr — Brilhante e Alta Inteligibilidade', genero: 'feminina' },
-    { id: 'Orus', nome: 'Orus — Sólida e Executiva', genero: 'masculina' },
-    { id: 'Callirrhoe', nome: 'Callirrhoe — Articulada e Equilibrada', genero: 'feminina' },
-    { id: 'Autonoe', nome: 'Autonoe — Calorosa e Natural', genero: 'feminina' },
-    { id: 'Schedar', nome: 'Schedar — Estável e Cadenciada', genero: 'masculina' },
-    { id: 'Sulafat', nome: 'Sulafat — Precisa em Números de Frota', genero: 'feminina' }
+    { id: 'Charon', nome: 'Charon — Masculina PT-BR · Grave, Sóbria e Firme (Padrão Coa)', genero: 'masculina' },
+    { id: 'Puck', nome: 'Puck — Masculina PT-BR · Ágil e Dinâmica (Padrão Flow)', genero: 'masculina' },
+    { id: 'Orus', nome: 'Orus — Masculina PT-BR · Sólida e Executiva', genero: 'masculina' },
+    { id: 'Fenrir', nome: 'Fenrir — Masculina PT-BR · Energética (Alta Presença / Críticos)', genero: 'masculina' },
+    { id: 'Schedar', nome: 'Schedar — Masculina PT-BR · Estável e Cadenciada', genero: 'masculina' },
+    { id: 'Kore', nome: 'Kore — Feminina PT-BR · Firme e Comandante', genero: 'feminina' },
+    { id: 'Aoede', nome: 'Aoede — Feminina PT-BR · Natural, Clara e Fluida', genero: 'feminina' },
+    { id: 'Leda', nome: 'Leda — Feminina PT-BR · Serena, Limpa e Suave', genero: 'feminina' },
+    { id: 'Zephyr', nome: 'Zephyr — Feminina PT-BR · Brilhante e Alta Inteligibilidade', genero: 'feminina' },
+    { id: 'Callirrhoe', nome: 'Callirrhoe — Feminina PT-BR · Articulada e Equilibrada', genero: 'feminina' },
+    { id: 'Autonoe', nome: 'Autonoe — Feminina PT-BR · Calorosa e Natural', genero: 'feminina' },
+    { id: 'Sulafat', nome: 'Sulafat — Feminina PT-BR · Precisa em Números de Frota', genero: 'feminina' }
   ];
 
   var GRUPOS_PADRAO_USINA = [
@@ -2800,7 +2800,7 @@
         manutencaoPreditivaAtiva: false,
         voz: true,
         motorVoz: 'auto',
-        vozGemini: 'Kore',
+        vozGemini: 'Charon',
         vozDuplaSetor: false,
         estiloDirecaoGemini: 'comando',
         iaAtiva: true,
@@ -2893,7 +2893,7 @@
         penteFinoAtivo: true,
         voz: true,
         motorVoz: 'auto',
-        vozGemini: 'Kore',
+        vozGemini: 'Charon',
         vozGeminiFlow: 'Puck',
         vozDuplaSetor: true,
         estiloDirecaoGemini: 'comando',
@@ -2992,7 +2992,7 @@
       gruposSelecionados: Array.isArray(c.gruposEquipamento) ? c.gruposEquipamento.length : 0,
       frentesSelecionadas: Array.isArray(c.frentes) ? c.frentes.length : 0,
       paradasPersonalizadas: paradas,
-      vozGemini: c.vozGemini || 'Kore',
+      vozGemini: c.vozGemini || 'Charon',
       vozGeminiFlow: c.vozGeminiFlow || 'Puck',
       iaNarrarAlertas: c.iaNarrarAlertas !== false
     };

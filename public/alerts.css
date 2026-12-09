@@ -6801,3 +6801,257 @@ html[data-acabamento='studio-claro'] .enc-acoes button.btn-chamado {
   border-color: rgba(20, 122, 104, 0.42);
 }
 
+/* ==========================================================================
+   MODO SOMENTE VOZ (Oculta Central + Notificações visuais, mantendo a fala)
+   ========================================================================== */
+html[data-so-voz='1'] #alertas,
+html[data-so-voz='1'] #toasts,
+html[data-so-voz='1'] #btn-limpar-toasts {
+  display: none !important;
+}
+
+.so-voz-pill {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 960;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #14171c;
+  color: #f3f4f6;
+  font-family: 'Urbanist', 'Inter', system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: transform 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.so-voz-pill:hover {
+  transform: translateY(-1px);
+  border-color: rgba(217, 119, 6, 0.65);
+  background: #1b1f26;
+}
+
+.so-voz-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
+  flex: none;
+}
+
+.so-voz-sair {
+  padding-left: 10px;
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  color: #fbbf24;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+html[data-acabamento='claro'] .so-voz-pill,
+html[data-acabamento='studio-claro'] .so-voz-pill {
+  background: #fffdf9;
+  color: #1c1917;
+  border-color: rgba(28, 25, 23, 0.2);
+  box-shadow: 0 8px 24px rgba(28, 25, 23, 0.14);
+}
+
+html[data-acabamento='claro'] .so-voz-sair,
+html[data-acabamento='studio-claro'] .so-voz-sair {
+  border-left-color: rgba(28, 25, 23, 0.16);
+  color: #b45309;
+}
+
+/* ==========================================================================
+   ESTÉTICA CONSOLE INDUSTRIAL DE PRECISÃO — CENTRAL DE ALERTAS & CARTÕES
+   (Alta legibilidade, grade arquitetônica, numerais tabulares, zero brilho IA)
+   ========================================================================== */
+#alertas-painel {
+  border-radius: 12px;
+  border-width: 1px;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  letter-spacing: -0.005em;
+}
+
+#alertas-painel > header {
+  padding: 13px 16px;
+  border-bottom-width: 1px;
+}
+
+#alertas-painel > header .titulo strong {
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-size: 15px;
+}
+
+#alertas-painel .ferramentas {
+  padding: 10px 14px;
+  gap: 8px;
+}
+
+#alertas-painel .abas {
+  gap: 4px;
+}
+
+#alertas-painel .abas .aba {
+  border-radius: 8px;
+  font-weight: 700;
+  font-size: 12.5px;
+  letter-spacing: 0.01em;
+  padding: 6px 10px;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+#alertas-painel .abas .pill,
+#alertas-painel .triagem-chip b,
+.alerta .a-hora,
+.alerta .a-num,
+.alerta .a-eq {
+  font-variant-numeric: tabular-nums;
+}
+
+#alertas-painel .busca-central input {
+  border-radius: 8px;
+  font-size: 13px;
+  padding: 8px 34px 8px 12px;
+}
+
+#alertas-painel .ativos-triagem {
+  gap: 5px;
+  padding: 7px 14px 9px;
+}
+
+#alertas-painel .triagem-chip {
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 9px;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+/* Cartões de alerta — Central e Toasts com trilho lateral de severidade */
+#lista-ativos .alerta,
+#lista-historico .alerta,
+#toasts .toast {
+  border-radius: 10px;
+  border-left-width: 4px;
+  padding: 12px 14px 11px 14px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  transition: border-color 0.14s ease, transform 0.14s ease;
+}
+
+#toasts .toast {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+#lista-ativos .alerta.sev-3,
+#lista-ativos .alerta.sev-4,
+#toasts .toast.sev-3,
+#toasts .toast.sev-4 {
+  border-left-color: #dc2626;
+}
+
+#lista-ativos .alerta.sev-2,
+#toasts .toast.sev-2 {
+  border-left-color: #d97706;
+}
+
+#lista-ativos .alerta.sev-1,
+#toasts .toast.sev-1 {
+  border-left-color: #64748b;
+}
+
+.alerta .a-top {
+  gap: 8px;
+  align-items: baseline;
+}
+
+.alerta .a-top strong,
+.alerta .a-eq {
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  font-size: 14px;
+}
+
+.alerta .a-regra,
+.alerta .a-kicker {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.alerta .a-txt {
+  font-size: 13px;
+  line-height: 1.44;
+  margin-top: 4px;
+}
+
+.alerta .a-chips {
+  gap: 5px;
+  margin-top: 7px;
+}
+
+.alerta .a-chip {
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  letter-spacing: 0.01em;
+}
+
+.alerta .a-acoes {
+  gap: 6px;
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.alerta .a-acoes button {
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 5px 10px;
+  letter-spacing: 0.01em;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+#alertas-painel > footer {
+  padding: 10px 14px;
+  gap: 8px;
+}
+
+#alertas-painel > footer button {
+  border-radius: 8px;
+  font-weight: 700;
+  font-size: 12px;
+  padding: 7px 12px;
+}
+
+/* Contraste rigoroso para modos claros (Claro Solar & Studio Claro) */
+html[data-acabamento='claro'] #alertas-painel,
+html[data-acabamento='studio-claro'] #alertas-painel {
+  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.14);
+}
+
+html[data-acabamento='claro'] .alerta .a-acoes,
+html[data-acabamento='studio-claro'] .alerta .a-acoes {
+  border-top-color: rgba(28, 25, 23, 0.1);
+}
+
+html[data-acabamento='claro'] #lista-ativos .alerta,
+html[data-acabamento='claro'] #toasts .toast,
+html[data-acabamento='studio-claro'] #lista-ativos .alerta,
+html[data-acabamento='studio-claro'] #toasts .toast {
+  box-shadow: 0 2px 8px rgba(28, 25, 23, 0.08);
+}
+

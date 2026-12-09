@@ -543,6 +543,12 @@ textarea:focus-visible {
   color: #fca5a5;
 }
 
+#actions #btn-so-voz-bar.so-voz-ativo {
+  background: rgba(180, 83, 9, 0.34);
+  border-color: rgba(217, 119, 6, 0.72);
+  color: #fde68a;
+}
+
 #actions #btn-pip.pip-ativo {
   background: rgba(6, 78, 59, 0.48);
   border-color: rgba(16, 185, 129, 0.52);
@@ -1042,7 +1048,8 @@ code {
 @media (max-width: 840px) {
   .coa-clock,
   #btn-pip,
-  #btn-mic-bar {
+  #btn-mic-bar,
+  #btn-so-voz-bar {
     display: none;
   }
   #btn-install span {

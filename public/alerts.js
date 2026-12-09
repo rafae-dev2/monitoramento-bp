@@ -306,9 +306,10 @@
     popup: true,
     som: true,
     voz: true,
+    modoSomenteVoz: false, // mantém apenas a fala e oculta toasts/notificações e Central de Alertas
     motorVoz: 'auto', // 'auto' (Gemini Brasil se configurado -> Sistema) | 'gemini' | 'sistema'
-    vozGemini: 'Kore', // Voz Gemini Brasil principal / COA
-    vozGeminiFlow: 'Puck', // Voz Gemini Brasil para Controle FLOW quando vozDuplaSetor=true
+    vozGemini: 'Charon', // Voz Gemini Brasil masculina padrão / COA
+    vozGeminiFlow: 'Puck', // Voz Gemini Brasil masculina para Controle FLOW quando vozDuplaSetor=true
     vozDuplaSetor: true,
     estiloDirecaoGemini: 'comando', // 'comando' | 'calmo' | 'urgente'
     vozNome: '',
@@ -342,6 +343,7 @@
   const KEY_PREDITIVA_MIGRADO = 'bperes.alertas.preditivaOff.v1';
   const KEY_AG_CARREG_MIGRADO = 'bperes.alertas.agCarregOff.v1';
   const KEY_FLOW_ULTIMO_CAM_MIGRADO = 'bperes.alertas.flowUltimoCamOff.v1';
+  const KEY_VOZ_MASC_MIGRADO = 'bperes.alertas.vozMascBr.v1';
   let cfg = policy.normalizeCfg(Object.assign({}, PADRAO, carregar(KEY_CFG, PADRAO)));
   try {
     let mudouMigr = false;
@@ -369,6 +371,13 @@
       cfg.flowUltimoCaminhaoAtivo = false;
       mudouMigr = true;
       localStorage.setItem(KEY_FLOW_ULTIMO_CAM_MIGRADO, '1');
+    }
+    if (localStorage.getItem(KEY_VOZ_MASC_MIGRADO) !== '1') {
+      if (!cfg.vozGemini || cfg.vozGemini === 'Kore') {
+        cfg.vozGemini = 'Charon';
+        mudouMigr = true;
+      }
+      localStorage.setItem(KEY_VOZ_MASC_MIGRADO, '1');
     }
     if (mudouMigr) salvar(KEY_CFG, cfg);
   } catch { /* sem storage */ }
@@ -4296,9 +4305,10 @@
     const nome = String((v && v.name) || '');
     const lang = String((v && v.lang) || '');
     let pontos = 0;
-    if (/pt[-_]br/i.test(lang)) pontos += 50;
-    else if (/^pt/i.test(lang)) pontos += 25;
-    if (/natural|neural|francisca|antonio|thalita|luciana|felipe|google portugu/i.test(nome)) pontos += 30;
+    if (/pt[-_]br/i.test(lang)) pontos += 60;
+    else if (/^pt/i.test(lang)) pontos += 20;
+    if (/\b(?:antonio|daniel|felipe|ricardo|fabio|humberto|julio|nicolau|donato|valerio|tiago|rodrigo|bruno|carlos|male|homem|masculin\w*)\b/i.test(nome)) pontos += 45;
+    if (/natural|neural|google portugu/i.test(nome)) pontos += 25;
     if (/online|network/i.test(nome)) pontos += 10;
     return pontos;
   }
@@ -4429,7 +4439,7 @@
   }
 
   function escolherVozGeminiItem(item, texto) {
-    const padraoCoa = String(cfg.vozGemini || 'Kore').trim() || 'Kore';
+    const padraoCoa = String(cfg.vozGemini || 'Charon').trim() || 'Charon';
     if (!cfg.vozDuplaSetor) return padraoCoa;
     const setorItem = (item && item.setor) || (/^Atenção Flow/i.test(texto) ? 'FLOW' : 'COA');
     return setorItem === 'FLOW' ? (String(cfg.vozGeminiFlow || 'Puck').trim() || 'Puck') : padraoCoa;
@@ -5405,6 +5415,7 @@
     return !!a && (a.fonte === 'portal' || localComCanais(a));
   }
   function notificar(a) {
+    if (cfg.modoSomenteVoz === true) return;
     if (!a || !canalSistema(a) || !a.notificar || !cfg.notificacao || typeof Notification === 'undefined') return;
     if (Notification.permission !== 'granted') return;
     const garantirNum = policy && typeof policy.garantirFrotaEmNumeros === 'function'
@@ -5925,6 +5936,7 @@
         <div><strong>Central de alertas · COA &amp; FLOW</strong><span id="alertas-status" class="fine"></span></div>
       </div>
       <div class="painel-head-acoes">
+        <button id="btn-so-voz" class="icone" type="button" title="Modo Somente Voz: mantém apenas a fala e oculta notificações e Central (Alt+R)" aria-label="Modo Somente Voz" aria-pressed="false">🎧</button>
         <button id="alertas-tema" class="icone" type="button" title="Alternar para Modo Claro Studio (Havena · Hovira)" aria-label="Alternar Modo Claro e Escuro">☀️</button>
         <button id="alertas-chamados" class="icone" type="button" title="Abrir Sistema de Chamados COA &amp; FLOW (Banco conectado)" aria-label="Sistema de Chamados">📝</button>
         <button id="alertas-fixar" class="icone" type="button" title="Fixar painel na lateral esquerda ao lado do mapa (Split-Screen)" aria-label="Fixar painel lateral" aria-pressed="false">📌</button>
@@ -6004,6 +6016,11 @@
 </div>
 
 <div id="toasts" aria-live="assertive" aria-atomic="false"></div>
+<button id="so-voz-pill" class="so-voz-pill hide" type="button" title="Modo Somente Voz ativo — clique para reexibir notificações e Central de Alertas (Alt+R)" aria-label="Sair do Modo Somente Voz">
+  <span class="so-voz-dot" aria-hidden="true"></span>
+  <span class="so-voz-txt">SOMENTE VOZ</span>
+  <span class="so-voz-sair">Mostrar Central</span>
+</button>
 
 <div id="modal-passagem" class="hide" role="dialog" aria-modal="true" aria-labelledby="passagem-titulo">
   <div class="card cfg passagem-card">
@@ -6612,6 +6629,9 @@
     if ($('btn-boletim-ia')) $('btn-boletim-ia').onclick = () => narrarBoletimAtivosIa();
     if ($('btn-presets-atalho')) $('btn-presets-atalho').onclick = () => abrirConfig('presets');
     if ($('btn-calar')) $('btn-calar').onclick = calarFalaAtual;
+    if ($('btn-so-voz')) $('btn-so-voz').onclick = () => alternarSomenteVoz();
+    if ($('so-voz-pill')) $('so-voz-pill').onclick = () => alternarSomenteVoz(false);
+    sincronizarModoSomenteVoz();
     $('btn-som').onclick = () => {
       configurar({ som: !cfg.som });
       if (cfg.som) tocar(3);
@@ -7192,8 +7212,53 @@
     return pendentes.length;
   }
 
+  function sincronizarModoSomenteVoz() {
+    const ativo = cfg.modoSomenteVoz === true;
+    document.documentElement.dataset.soVoz = ativo ? '1' : '0';
+    if (ativo) {
+      if (el.painel) el.painel.classList.add('hide');
+      if (el.toasts) {
+        el.toasts.querySelectorAll('.toast, .aviso').forEach((n) => n.remove());
+      }
+      sincronizarPainelFixo();
+    }
+    const pill = $('so-voz-pill');
+    if (pill) pill.classList.toggle('hide', !ativo);
+    const btnBar = $('btn-so-voz-bar');
+    if (btnBar) {
+      btnBar.classList.toggle('so-voz-ativo', ativo);
+      btnBar.setAttribute('aria-pressed', ativo ? 'true' : 'false');
+      btnBar.title = ativo
+        ? 'Modo Somente Voz ATIVO — clique para voltar a exibir notificações e Central de Alertas (Alt+R)'
+        : 'Modo Somente Voz: mantém apenas a fala e oculta notificações e Central de Alertas (Alt+R)';
+    }
+    const btnPainel = $('btn-so-voz');
+    if (btnPainel) {
+      btnPainel.classList.toggle('on', ativo);
+      btnPainel.setAttribute('aria-pressed', ativo ? 'true' : 'false');
+    }
+  }
+
+  function alternarSomenteVoz(valor) {
+    const proximo = typeof valor === 'boolean' ? valor : !(cfg.modoSomenteVoz === true);
+    cfg.modoSomenteVoz = proximo;
+    if (proximo) {
+      cfg.voz = true;
+      desbloquearVoz();
+    }
+    salvar(KEY_CFG, cfg);
+    sincronizarModoSomenteVoz();
+    renderCabecalho();
+    return proximo;
+  }
+
   function abrirPainel(aba) {
     if (!el.painel) montar();
+    if (cfg.modoSomenteVoz === true) {
+      cfg.modoSomenteVoz = false;
+      salvar(KEY_CFG, cfg);
+      sincronizarModoSomenteVoz();
+    }
     el.painel.classList.remove('hide');
     if (aba) selecionarAbaCentral(aba);
     else {
@@ -8021,6 +8086,12 @@
     if (btnPip) {
       btnPip.classList.toggle('pip-ativo', !!(janelaPip && !janelaPip.closed));
     }
+    const btnSoVozBar = $('btn-so-voz-bar');
+    if (btnSoVozBar) {
+      const ativoSoVoz = cfg.modoSomenteVoz === true;
+      btnSoVozBar.classList.toggle('so-voz-ativo', ativoSoVoz);
+      btnSoVozBar.setAttribute('aria-pressed', ativoSoVoz ? 'true' : 'false');
+    }
     renderTelaoBar();
     atualizarJanelaFlutuante();
   }
@@ -8633,6 +8704,7 @@
   }
 
   function mostrarToast(a, silenciado) {
+    if (cfg.modoSomenteVoz === true) return;
     if (!el.toasts) return;
     prepararBotaoLimparToasts();
     if (a && a.chave) {
@@ -8676,6 +8748,7 @@
   }
 
   function mostrarAviso(txt, tipo) {
+    if (cfg.modoSomenteVoz === true) return;
     if (!el.toasts) return;
     prepararBotaoLimparToasts();
     const d = document.createElement('div');
@@ -10601,6 +10674,7 @@
     pararVoz,
     calarFalaAtual,
     alternarVoz,
+    alternarSomenteVoz,
     alternarJanelaFlutuante,
     aplicarTema: aplicarAcabamento,
     obterTema: () => normalizarTema(document.documentElement.dataset.acabamento),

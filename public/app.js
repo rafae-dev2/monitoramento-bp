@@ -373,6 +373,16 @@
     });
   }
 
+  if ($('btn-so-voz-bar')) {
+    $('btn-so-voz-bar').addEventListener('click', () => {
+      if (!ALERTAS_ON) return;
+      if (!alertasLigados && session) ligarAlertas();
+      if (typeof MonitoramentoAlertas.alternarSomenteVoz === 'function') {
+        MonitoramentoAlertas.alternarSomenteVoz();
+      }
+    });
+  }
+
   function acionarPipCoa() {
     if (!ALERTAS_ON) return;
     if (!alertasLigados && session) ligarAlertas();
@@ -813,6 +823,10 @@
       } else if (k === 'm' && ALERTAS_ON && window.MonitoramentoAlertas && typeof window.MonitoramentoAlertas.alternarVoz === 'function') {
         ev.preventDefault();
         window.MonitoramentoAlertas.alternarVoz();
+      } else if (k === 'r' && ALERTAS_ON && window.MonitoramentoAlertas && typeof window.MonitoramentoAlertas.alternarSomenteVoz === 'function') {
+        ev.preventDefault();
+        if (!alertasLigados && session) ligarAlertas();
+        window.MonitoramentoAlertas.alternarSomenteVoz();
       } else if (k === 'p' && ALERTAS_ON && window.MonitoramentoAlertas && typeof window.MonitoramentoAlertas.alternarPainelFixo === 'function') {
         ev.preventDefault();
         if (!alertasLigados && session) ligarAlertas();
