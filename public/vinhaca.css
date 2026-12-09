@@ -3118,3 +3118,84 @@
     font-size: 9px;
   }
 }
+
+/* ==========================================================================
+   NANO BANANA 3D — REALISMO CINEMATOGRÁFICO, SOMBRAS DE CONTATO E FÍSICA 60FPS
+   ========================================================================== */
+@keyframes vhSuspensionDrive {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  25% { transform: translate3d(0, -1.2px, 0) rotate(-0.18deg); }
+  50% { transform: translate3d(0, 0.5px, 0) rotate(0.12deg); }
+  75% { transform: translate3d(0, -0.8px, 0) rotate(-0.1deg); }
+}
+
+@keyframes vhTractorFieldWork {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  30% { transform: translate3d(0.6px, -1.4px, 0) rotate(-0.28deg); }
+  65% { transform: translate3d(-0.5px, 0.6px, 0) rotate(0.22deg); }
+}
+
+@keyframes vhDioramaBreathe {
+  0%, 100% { filter: drop-shadow(0 14px 20px rgba(0, 0, 0, 0.72)) contrast(1.03) saturate(1.04); }
+  50% { filter: drop-shadow(0 16px 24px rgba(0, 0, 0, 0.78)) contrast(1.05) saturate(1.07); }
+}
+
+@keyframes vhUnloadTransferPulse {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -1.2px, 0); }
+}
+
+/* Dioramas 3D com iluminação PBR e sombra de contato realista no piso */
+.vh-usina-img,
+.vh-base-building,
+.vh-station-img,
+.vh-posto-img,
+.vh-cidade-img {
+  image-rendering: auto;
+  will-change: filter;
+  animation: vhDioramaBreathe 7s ease-in-out infinite;
+}
+
+/* Caminhão Scania 9 Eixos — suspensão realista em deslocamento + sombra de contato */
+.vh-truck-actor .vh-truck-img-raw {
+  filter: drop-shadow(0 9px 11px rgba(0, 0, 0, 0.86)) contrast(1.04) saturate(1.05);
+  transform-origin: center bottom;
+}
+
+.vh-truck-actor.em-movimento .vh-truck-img-raw,
+.vh-truck-actor[data-mov='1'] .vh-truck-img-raw {
+  animation: vhSuspensionDrive 0.62s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+/* Transferência ativa na Roça: Scania + Trator Azul T8 engatado no TMA CVX-22500 */
+.vh-unload-stage.descarga-ativa .vh-unload-truck-img {
+  filter: drop-shadow(0 10px 14px rgba(0, 0, 0, 0.85)) contrast(1.04);
+  animation: vhUnloadTransferPulse 2.4s ease-in-out infinite;
+}
+
+.vh-unload-stage.descarga-ativa .vh-unload-tractor-img {
+  filter: drop-shadow(0 10px 14px rgba(0, 0, 0, 0.85)) contrast(1.05) saturate(1.08);
+  animation: vhTractorFieldWork 1.35s ease-in-out infinite;
+}
+
+/* Tratores em aplicação ativa no talhão */
+.vh-tractor-card.trabalhando img,
+.vh-tractor-item.ativo img {
+  filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.82)) contrast(1.04) saturate(1.08);
+  animation: vhTractorFieldWork 1.15s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vh-usina-img,
+  .vh-base-building,
+  .vh-station-img,
+  .vh-posto-img,
+  .vh-cidade-img,
+  .vh-truck-actor .vh-truck-img-raw,
+  .vh-unload-stage.descarga-ativa .vh-unload-truck-img,
+  .vh-unload-stage.descarga-ativa .vh-unload-tractor-img,
+  .vh-tractor-card.trabalhando img,
+  .vh-tractor-item.ativo img {
+    animation: none !important;
+  }
+}
