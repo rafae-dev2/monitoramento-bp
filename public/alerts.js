@@ -257,11 +257,12 @@
     lideresFrente: '', // "Frente 1=João; Frente 2=Pedro"
     filaMaxFrente: 4, // caminhões/transbordos em fila/aguardando carregamento na mesma frente (0 = desliga)
     gestaoFrenteAtiva: true, // chave geral dos alertas “Atenção gestão”
-    flowUltimoCaminhaoAtivo: true, // alerta urgente Flow: 1 caminhão carregando e 0 no aguarde (Frente 1, 2 e 3 individual)
+    alertarColhedorasParadasFrente: true, // avisar por frente quando colhedoras pararem (parcial ou todas)
+    flowUltimoCaminhaoAtivo: false, // desativado no momento (opcional em Preferências)
     flowFrente1Ativa: true,
     flowFrente2Ativa: true,
     flowFrente3Ativa: true,
-    minutosFrenteSemColhedora: 10, // todas as colhedoras da frente paradas (0 = desliga)
+    minutosFrenteSemColhedora: 2, // todas as colhedoras da frente paradas (0 = desliga)
     transbordosAguardandoMax: 3, // transbordos aguardando colhedora na mesma frente (0 = desliga)
     minutosFrotaMuda: 25, // minutos sem comunicação de telemetria para alertar frota muda (0 = desliga)
     slaAlertaMin: 10, // meta de SLA do COA em minutos para destaque no cartão
@@ -269,6 +270,7 @@
     minutosInconsistencia: 8, // minutos em inconsistência de apontamento antes de alertar (0 = desliga)
     minutosBateVoltaMax: 55, // minutos máximos em transporte/viagem antes de alertar caminhão retido (0 = desliga)
     manutencaoPreditivaAtiva: false, // desativada por padrão (opcional em Preferências)
+    alertarAguardandoCarregamento: false, // desativado por padrão (opcional em Preferências)
     metaMoagemTonHora: 420, // t/h meta da moenda da usina (0 = desliga)
     tonHoraPorColhedora: 65, // produtividade média estimada por colhedora colhendo (t/h)
     custoHoraColhedora: 850, // R$/h parada improdutiva colhedora
@@ -279,7 +281,7 @@
     penteFinoAtivo: true, // chave geral das regras “Zero Agulha” v5.0
     minutosSemOperador: 4, // máquina trabalhando/deslocando sem operador identificado (0 = desliga)
     minutosChaveGeral: 12, // chave geral/meia-chave ligada com motor parado (5 min fixo em Modo Chuva; 0 = desliga)
-    minutosAbastMotorLigado: 2, // abastecimento/lubrificação com motor ligado — segurança (0 = desliga)
+    minutosAbastMotorLigado: 1, // abastecimento/lubrificação com motor ligado — SGPA >= 1 min (980 Uniport usa limite próprio de 30 s)
     microParadasAtiva: true, // efeito serrote / picadinho
     microParadasJanelaMin: 60, // janela móvel em minutos
     microParadasQtd: 4, // nº mínimo de micro-paradas na janela
@@ -338,6 +340,8 @@
 
   const KEY_RADAR_MIGRADO = 'bperes.alertas.radarRapido.v1';
   const KEY_PREDITIVA_MIGRADO = 'bperes.alertas.preditivaOff.v1';
+  const KEY_AG_CARREG_MIGRADO = 'bperes.alertas.agCarregOff.v1';
+  const KEY_FLOW_ULTIMO_CAM_MIGRADO = 'bperes.alertas.flowUltimoCamOff.v1';
   let cfg = policy.normalizeCfg(Object.assign({}, PADRAO, carregar(KEY_CFG, PADRAO)));
   try {
     let mudouMigr = false;
@@ -355,6 +359,16 @@
       }
       mudouMigr = true;
       localStorage.setItem(KEY_PREDITIVA_MIGRADO, '1');
+    }
+    if (localStorage.getItem(KEY_AG_CARREG_MIGRADO) !== '1') {
+      cfg.alertarAguardandoCarregamento = false;
+      mudouMigr = true;
+      localStorage.setItem(KEY_AG_CARREG_MIGRADO, '1');
+    }
+    if (localStorage.getItem(KEY_FLOW_ULTIMO_CAM_MIGRADO) !== '1') {
+      cfg.flowUltimoCaminhaoAtivo = false;
+      mudouMigr = true;
+      localStorage.setItem(KEY_FLOW_ULTIMO_CAM_MIGRADO, '1');
     }
     if (mudouMigr) salvar(KEY_CFG, cfg);
   } catch { /* sem storage */ }
@@ -3014,12 +3028,32 @@
 
   function regraAbastecimentoMotorLigado(e, ts) {
     const min = penteFinoLigado() ? Math.max(0, num(cfg.minutosAbastMotorLigado) || 0) : 0;
-    const det = min ? policy.abastecendoComMotorLigado(e) : null;
-    const liga = !!det;
+    const det = penteFinoLigado() ? policy.abastecendoComMotorLigado(e) : null;
+    const ativoRegra = det && (det.permitidoComLimite ? true : min > 0);
+    const liga = !!ativoRegra;
     const st = marcar(e.id, 'abastecimentoMotorLigado', liga, ts, det ? det.rpm : null);
     if (!liga && !st.firing) ativos.delete(st.chave);
-    if (!liga || !st.firing || !min) return;
-    const durou = (ts - inicioReal(st, e)) / 60_000;
+    if (!liga || !st.firing) return;
+    const ini = inicioReal(st, e);
+    if (det.permitidoComLimite) {
+      const limiteSeg = Math.max(1, Number(det.limiteSegundos) || 30);
+      const durouSeg = (ts - ini) / 1000;
+      if (durouSeg < limiteSeg) return;
+      if (!podeDisparar(st, ts)) return;
+      const tempoTxt = durouSeg >= 60 ? minutosTxt(durouSeg / 60) : `${Math.round(durouSeg)} s`;
+      emitir({
+        chave: st.chave,
+        regra: 'abastecimentoMotorLigado',
+        e,
+        valor: det.rpm,
+        limite: limiteSeg / 60,
+        texto: `operação 980 (Abastecimento Insumo Motor Ligado) excedeu o limite de ${limiteSeg} s (há ${tempoTxt}) — sair do apontamento · frente/grupo: ${frenteDoEquipamento(e) || 'não informada'}`,
+        detalhe: `SGPA · regra ${det.regraPortal || 'SAIR_APONT_ABAST_INS_ML'} · operação 980 permitida com motor ligado até ${limiteSeg} s (Uniport/insumo) · operação ${det.operacao}`,
+        inicio: ini,
+      });
+      return;
+    }
+    const durou = (ts - ini) / 60_000;
     if (durou < min) return;
     if (!podeDisparar(st, ts)) return;
     emitir({
@@ -3030,7 +3064,7 @@
       limite: min,
       texto: `abastecendo com o motor ligado (${milhar(det.rpm)} RPM) há ${minutosTxt(durou)} · frente/grupo: ${frenteDoEquipamento(e) || 'não informada'}`,
       detalhe: `SEGURANÇA · regra ABAST_INS_ML · risco de incêndio — exigir desligamento do motor durante abastecimento/lubrificação · operação ${det.operacao}`,
-      inicio: inicioReal(st, e),
+      inicio: ini,
     });
   }
 
@@ -3332,9 +3366,10 @@
       inicio: inicioReal(st, e),
     });
   }
-  /* Paradas improdutivas de maior impacto: alerta após a tolerância de cada uma. */
+  /* Paradas improdutivas de maior impacto: alerta imediatamente em 986/903/963/987/943 e 964 fora da Usina, ou após a tolerância nas demais. */
   function regraParada(e, ts) {
-    const p = e.operacaoConfirmada === true ? policy.paradaImprodutiva(e) : null;
+    const pBruta = e.operacaoConfirmada === true ? policy.paradaImprodutiva(e) : null;
+    const p = (pBruta && pBruta.id === 'aguardandoCarregamento' && cfg.alertarAguardandoCarregamento !== true) ? null : pBruta;
     const lim = p ? policy.limiteParada(cfg, p, e) : 0;
     const anterior = paradaAtual.get(e.id);
     if (anterior && (!p || anterior !== p.id) && !avaliacaoSoTempo) {
@@ -3345,9 +3380,16 @@
     if (!p || lim <= 0) return;
     paradaAtual.set(e.id, p.id);
     const st = marcar(e.id, 'parada:' + p.id, true, ts, null);
+    const mapaCustom = cfg && cfg.paradasLimites && typeof cfg.paradasLimites === 'object' ? cfg.paradasLimites : {};
+    const temLimiteCustom = Object.prototype.hasOwnProperty.call(mapaCustom, p.id);
+    const imediato = p.imediato === true && !temLimiteCustom;
+    if (imediato && !st.firing) {
+      st.firing = true;
+      if (!st.since) st.since = ts;
+    }
     if (!st.firing) return;
     const durou = (ts - inicioReal(st, e)) / 60000;
-    if (durou < lim) return;
+    if (!imediato && durou < lim) return;
     const e1 = Math.max(0, num(cfg.escalarUrgenteMin) || 0);
     const e2 = Math.max(0, num(cfg.escalarLiderMin) || 0);
     const nivel = e2 && durou >= lim + e2 ? 3 : e1 && durou >= lim + e1 ? 2 : 1;
@@ -3356,6 +3398,7 @@
     st.nivel = Math.max(st.nivel || 1, nivel);
     const caminhaoCanavieiroAguardando = p.id === 'aguardandoCarregamento' && policy.caminhaoCanavieiroTerceiro(e);
     const localizacaoTexto = caminhaoCanavieiroAguardando ? textoLocalCaminhao(e) : 'frente/grupo: ' + (e.frente || 'não informada');
+    const tempoTxt = durou >= 1 ? `há ${minutosTxt(durou)}` : '(apontado agora)';
     emitir({
       chave: st.chave,
       regra: 'paradaImprodutiva',
@@ -3365,9 +3408,9 @@
       paradaNome: p.nome,
       e,
       valor: Math.round(durou),
-      limite: Math.round(lim),
-      texto: `${nivel >= 3 ? '[ESCALAR LÍDER] ' : nivel === 2 ? '[URGENTE] ' : ''}${p.nome} há ${minutosTxt(durou)} · ${localizacaoTexto}`,
-      detalhe: `Operação SGPA ${e.operacao || '—'} · ${e.tipo || 'equipamento'} · tolerância ${minutosTxt(lim)}` +
+      limite: imediato ? 0 : Math.round(lim),
+      texto: `${nivel >= 3 ? '[ESCALAR LÍDER] ' : nivel === 2 ? '[URGENTE] ' : ''}${p.nome} ${tempoTxt} · ${localizacaoTexto}`,
+      detalhe: `Operação SGPA ${e.operacao || '—'} · ${e.tipo || 'equipamento'} · ${imediato ? 'aviso imediato ao apontar' : 'tolerância ' + minutosTxt(lim)}` +
         (e.frenteInferida ? ` · consenso espacial de ${e.frenteInferidaReferencias || 0} equipamentos próximos` : ''),
       inicio: inicioReal(st, e),
     });
@@ -3408,7 +3451,10 @@
       const rotuloFrente = String(e.frente).trim();
       const chaveFrente = policy.norm(rotuloFrente);
       let f = porFrente.get(chaveFrente);
-      if (!f) { f = { frente: rotuloFrente, fila: [], colh: 0, colhParadas: 0, transbAg: [] }; porFrente.set(chaveFrente, f); }
+      if (!f) {
+        f = { frente: rotuloFrente, fila: [], colh: 0, colhParadas: 0, colhParadasLista: [], colhTrabalhandoLista: [], transbAg: [] };
+        porFrente.set(chaveFrente, f);
+      }
       const p = e.operacaoConfirmada === true ? policy.paradaImprodutiva(e) : null;
       const elegivelFilaFrente = p && (
         (p.id === 'filaUnica' && (!equipamentoCaminhao(e) || policy.caminhaoCanavieiroTerceiro(e))) ||
@@ -3420,34 +3466,58 @@
       if (/colhed/.test(tipo)) {
         f.colh++;
         const op = policy.norm(e.operacao || '');
-        if (e.operacaoConfirmada === true && op && !/colheita/.test(op)) f.colhParadas++;
+        const numColh = String(e.numero || e.id);
+        if (e.operacaoConfirmada === true && op && !/colheita/.test(op)) {
+          f.colhParadas++;
+          f.colhParadasLista.push(`${numColh} (${String(e.operacao || '').trim()})`);
+        } else {
+          f.colhTrabalhandoLista.push(numColh);
+        }
       }
     }
-    const checar = (frente, chaveFrente, id, liga, minMin, texto, detalhe, valor) => {
+    const checar = (frente, chaveFrente, id, liga, minMin, texto, detalhe, valor, escalarSeAumentar) => {
       const pe = { id: 'frente:' + chaveFrente, numero: frente, nome: 'Frente ' + frente, tipo: 'Frente', frente };
       const st = marcar(pe.id, 'gestao:' + id, liga, ts, null);
-      if (!liga && !st.firing) ativos.delete(st.chave);
+      if (!liga && !st.firing) {
+        ativos.delete(st.chave);
+        st.ultimoValor = 0;
+      }
       if (!st.firing) return;
       if ((ts - st.since) / 60000 < minMin) return;
+      const aumentou = escalarSeAumentar && Number(valor) > Number(st.ultimoValor || 0) && Number(st.ultimoValor || 0) > 0;
       const cooldown = Math.max(0, Number(cfg.cooldownMin) || 0) * 60000;
       const ultimoDisparo = gestaoUltimoDisparo.get(st.chave) || 0;
-      if (ultimoDisparo && (!cooldown || ts - ultimoDisparo < cooldown)) return;
-      if (!podeDisparar(st, ts)) return;
+      if (!aumentou && ultimoDisparo && (!cooldown || ts - ultimoDisparo < cooldown)) return;
+      if (!aumentou && !podeDisparar(st, ts)) return;
       gestaoUltimoDisparo.set(st.chave, ts);
+      st.ultimoValor = Number(valor) || 0;
+      if (aumentou) {
+        st.emitido = true;
+        st.ultimo = ts;
+      }
       emitir({ chave: st.chave, regra: 'gestaoFrente', e: pe, valor, lider: policy.liderFrente(cfg, frente),
         texto: texto + ' · frente/grupo: ' + frente, detalhe, inicio: st.since });
     };
     const filaMax = Math.max(0, num(cfg.filaMaxFrente) || 0);
     const semColh = Math.max(0, num(cfg.minutosFrenteSemColhedora) || 0);
     const tbMax = Math.max(0, num(cfg.transbordosAguardandoMax) || 0);
+    const alertarParcialColh = cfg.alertarColhedorasParadasFrente !== false;
     for (const [chaveFrente, f] of porFrente) {
       const frente = f.frente;
       checar(frente, chaveFrente, 'fila', filaMax > 0 && f.fila.length >= filaMax, 0,
         `${f.fila.length} equipamentos em fila aguardando carregamento, segurar o despacho de caminhões`,
         'Fila/aguardando carregamento: ' + f.fila.join(', '), f.fila.length);
-      checar(frente, chaveFrente, 'semColhedora', semColh > 0 && f.colh > 0 && f.colhParadas === f.colh, semColh,
+      const todasParadas = f.colh > 0 && f.colhParadas === f.colh;
+      const parcialParadas = alertarParcialColh && f.colh >= 2 && f.colhParadas > 0 && f.colhParadas < f.colh;
+      const trabalhando = f.colh - f.colhParadas;
+      checar(frente, chaveFrente, 'colhedorasParadas', parcialParadas, 0,
+        `${f.colhParadas} de ${f.colh} colhedoras ${f.colhParadas === 1 ? 'parada' : 'paradas'} (${trabalhando === 1 ? 'apenas 1 colhendo' : `${trabalhando} colhendo`}), impacto na produtividade`,
+        `Paradas: ${f.colhParadasLista.join(', ')}${f.colhTrabalhandoLista.length ? ' · Colhendo: ' + f.colhTrabalhandoLista.join(', ') : ''}`,
+        f.colhParadas, true);
+      checar(frente, chaveFrente, 'semColhedora', (semColh > 0 || alertarParcialColh) && todasParadas, alertarParcialColh ? Math.min(semColh || 0, semColh) : semColh,
         `todas as ${f.colh} colhedoras paradas, frente sem colheita`,
-        'Nenhuma colhedora em operação de colheita', f.colh);
+        `Nenhuma colhedora em operação de colheita${f.colhParadasLista.length ? ' · Paradas: ' + f.colhParadasLista.join(', ') : ''}`,
+        f.colh);
       checar(frente, chaveFrente, 'desequilibrio', tbMax > 0 && f.transbAg.length >= tbMax, 0,
         `${f.transbAg.length} transbordos aguardando colhedora, remanejar a frota`,
         'Transbordos aguardando colhedora: ' + f.transbAg.join(', '), f.transbAg.length);
@@ -3482,7 +3552,7 @@
   /* Controle FLOW — Alerta urgente individual para Frente 1, Frente 2 e Frente 3:
      dispara sempre que houver exatamente 1 caminhão canavieiro carregando e 0 no aguarde na frente. */
   function regrasFlowUltimoCaminhao(ts) {
-    if (cfg.flowUltimoCaminhaoAtivo === false) {
+    if (cfg.flowUltimoCaminhaoAtivo !== true) {
       limparAlertasFlowUltimoCaminhao();
       return;
     }
@@ -3827,6 +3897,13 @@
       fecharOficial(id, codigo);
       return;
     }
+    if (
+      cfg.alertarAguardandoCarregamento !== true &&
+      (codigo === '908' || /\bag(?:uardando|uard)?\.?\s*carreg/i.test(policy.norm(nomeAlarme).replace(/[._\-\/]+/g, ' ')))
+    ) {
+      fecharOficial(id, codigo);
+      return;
+    }
     registrarTipo(codigo, nomeAlarme);
     const chave = id + '|sgpa:' + codigo;
     const st = marcar(id, 'sgpa:' + codigo, true, agora(), null);
@@ -4040,9 +4117,10 @@
 
     const silenciado = !emergencia && (ts < (Number(cfg.silencioAte) || 0) || jaReconhecido);
     const urgenteFlow = alerta.regra === 'flowUltimoCaminhao' || !!a.urgente;
-    const oficial = alerta.fonte === 'portal' || emergencia || urgenteFlow;
+    const segurancaCritica = alerta.regra === 'abastecimentoMotorLigado';
+    const oficial = alerta.fonte === 'portal' || emergencia || urgenteFlow || segurancaCritica;
     const localAberto = localComCanais(alerta) && alerta.notificar;
-    // Alarmes oficiais, emergências e Flow urgente não podem ser suprimidos pela proteção de rajada.
+    // Alarmes oficiais, emergências, segurança crítica e Flow urgente não podem ser suprimidos pela proteção de rajada.
     let demais = false;
     if (!oficial) {
       if (ts - rajada.ts > 20000) rajada = { ts, voz: 0, aviso: false };
@@ -6172,8 +6250,9 @@
 
       <h3 class="secao-alertas">Gestão por Frente e Escalonamento</h3>
       <label class="chk"><input id="cfg-gestao-frente" type="checkbox"><span>Ativar alertas “Atenção gestão” por frente</span></label>
+      <label class="chk"><input id="cfg-colh-paradas-frente" type="checkbox"><span>Avisar por frente quando colhedoras pararem (parcial — ex.: 2 de 3 paradas — ou todas paradas)</span></label>
       <div class="switches" style="margin-top:6px;padding:8px 10px;border-radius:10px;background:rgba(220,38,38,.09);border:1px solid rgba(220,38,38,.3)">
-        <label class="chk"><input id="cfg-flow-ultimo-cam" type="checkbox"><span><b>🚛 Controle FLOW Urgente:</b> avisar quando restar apenas <b>1 caminhão carregando e 0 no aguarde</b></span></label>
+        <label class="chk"><input id="cfg-flow-ultimo-cam" type="checkbox"><span><b>🚛 Controle FLOW Urgente (desativado · opcional):</b> avisar quando restar apenas <b>1 caminhão carregando e 0 no aguarde</b></span></label>
         <div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:4px;padding-left:4px">
           <label class="chk"><input id="cfg-flow-f1" type="checkbox"><span>Frente 1</span></label>
           <label class="chk"><input id="cfg-flow-f2" type="checkbox"><span>Frente 2</span></label>
@@ -6207,6 +6286,7 @@
       <div class="switches">
         <label class="chk"><input id="cfg-auditar-apontamento" type="checkbox"><span>Auditar falso apontamento (operação SGPA incoerente com velocidade/motor)</span></label>
         <label class="chk"><input id="cfg-manut-preditiva" type="checkbox"><span>Manutenção preditiva (opcional · desligado por padrão; avisar ao atingir 3 alertas mecânicos/RPM em 4h)</span></label>
+        <label class="chk"><input id="cfg-aguardando-carregamento" type="checkbox"><span>Alertar Aguardando Carregamento (908) (opcional · desligado por padrão)</span></label>
         <label class="chk"><input id="cfg-pentefino-ativo" type="checkbox"><span>Regras Pente-Fino (sem operador, chave geral, abastecimento c/ motor ligado)</span></label>
         <label class="chk"><input id="cfg-microparadas-ativo" type="checkbox"><span>Detectar micro-paradas crônicas (efeito serrote / picadinho)</span></label>
       </div>
@@ -10005,12 +10085,14 @@
       'cfg-ia-ativa': cfg.iaAtiva !== false,
       'cfg-ia-narrar-alertas': cfg.iaNarrarAlertas !== false,
       'cfg-gestao-frente': cfg.gestaoFrenteAtiva !== false,
-      'cfg-flow-ultimo-cam': cfg.flowUltimoCaminhaoAtivo !== false,
+      'cfg-colh-paradas-frente': cfg.alertarColhedorasParadasFrente !== false,
+      'cfg-flow-ultimo-cam': cfg.flowUltimoCaminhaoAtivo === true,
       'cfg-flow-f1': cfg.flowFrente1Ativa !== false,
       'cfg-flow-f2': cfg.flowFrente2Ativa !== false,
       'cfg-flow-f3': cfg.flowFrente3Ativa !== false,
       'cfg-auditar-apontamento': cfg.auditarApontamento !== false,
       'cfg-manut-preditiva': cfg.manutencaoPreditivaAtiva === true,
+      'cfg-aguardando-carregamento': cfg.alertarAguardandoCarregamento === true,
       'cfg-pentefino-ativo': cfg.penteFinoAtivo !== false,
       'cfg-microparadas-ativo': cfg.microParadasAtiva !== false,
       'cfg-local': cfg.calcularLocal,
@@ -10093,12 +10175,14 @@
       vibrar: $('cfg-vib').checked,
       repetirVoz: $('cfg-repete').checked,
       gestaoFrenteAtiva: $('cfg-gestao-frente').checked,
-      flowUltimoCaminhaoAtivo: $('cfg-flow-ultimo-cam') ? $('cfg-flow-ultimo-cam').checked : cfg.flowUltimoCaminhaoAtivo !== false,
+      alertarColhedorasParadasFrente: $('cfg-colh-paradas-frente') ? $('cfg-colh-paradas-frente').checked : cfg.alertarColhedorasParadasFrente !== false,
+      flowUltimoCaminhaoAtivo: $('cfg-flow-ultimo-cam') ? $('cfg-flow-ultimo-cam').checked : cfg.flowUltimoCaminhaoAtivo === true,
       flowFrente1Ativa: $('cfg-flow-f1') ? $('cfg-flow-f1').checked : cfg.flowFrente1Ativa !== false,
       flowFrente2Ativa: $('cfg-flow-f2') ? $('cfg-flow-f2').checked : cfg.flowFrente2Ativa !== false,
       flowFrente3Ativa: $('cfg-flow-f3') ? $('cfg-flow-f3').checked : cfg.flowFrente3Ativa !== false,
       auditarApontamento: $('cfg-auditar-apontamento') ? $('cfg-auditar-apontamento').checked : cfg.auditarApontamento !== false,
       manutencaoPreditivaAtiva: $('cfg-manut-preditiva') ? $('cfg-manut-preditiva').checked : cfg.manutencaoPreditivaAtiva === true,
+      alertarAguardandoCarregamento: $('cfg-aguardando-carregamento') ? $('cfg-aguardando-carregamento').checked : cfg.alertarAguardandoCarregamento === true,
       penteFinoAtivo: $('cfg-pentefino-ativo') ? $('cfg-pentefino-ativo').checked : cfg.penteFinoAtivo !== false,
       microParadasAtiva: $('cfg-microparadas-ativo') ? $('cfg-microparadas-ativo').checked : cfg.microParadasAtiva !== false,
       sentinelaSegundoPlano: $('cfg-sentinela') ? $('cfg-sentinela').checked : cfg.sentinelaSegundoPlano !== false,
@@ -10296,7 +10380,7 @@
     }));
     cfg.incluirOutros = cfg.notificarCategorias.generico;
     if (cfg.gestaoFrenteAtiva === false) limparAlertasGestao();
-    if (cfg.flowUltimoCaminhaoAtivo === false) limparAlertasFlowUltimoCaminhao();
+    if (cfg.flowUltimoCaminhaoAtivo !== true) limparAlertasFlowUltimoCaminhao();
     else {
       if (cfg.flowFrente1Ativa === false) limparAlertasFlowUltimoCaminhao('Frente 1');
       if (cfg.flowFrente2Ativa === false) limparAlertasFlowUltimoCaminhao('Frente 2');

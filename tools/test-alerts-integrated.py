@@ -319,6 +319,7 @@ with sync_playwright() as pw:
       ok(!api.ativos().some(a=>a.regra==='frenteDividida'),'Frente dividida em caminhão não entra na regra de trator/transbordo');
 
       t.reset();
+      api.configurar({alertarAguardandoCarregamento:true});
       const truckSpeech={...row,cdEquipamento:'TRUCK-SPEECH-4426',descEquipamento:'4426 - Caminhão Canavieiro',descTpEquipamento:'CAMINHÕES CANAVIEIRO TERC',descFrente:'Frente 1',descGrupoEquipamento:'Caminhões Canavieiro Terc',cdOperacao:908,descOperacao:'908 - Aguardando Carregamento'};
       t.aplicarTelemetria([truckSpeech]);
       const truckSpeechRow=t.frota().find(e=>e.id==='TRUCK-SPEECH-4426');
@@ -329,6 +330,7 @@ with sync_playwright() as pw:
       const falaCaminhaoCarregamento=api.ativos().find(a=>a.regra==='paradaImprodutiva' && a.e.id==='TRUCK-SPEECH-4426');
       ok(!!falaCaminhaoCarregamento && falaCaminhaoCarregamento.fala==='Atenção Flow: Caminhão quatro quatro dois seis aguardando carregamento há 31 minutos, se encontra na Frente 1. Verificar.','fala do caminhão 4426 pronuncia a frente de colheita real e não o grupo');
       t.reset();
+      api.configurar({alertarAguardandoCarregamento:true});
       const truckSpeechFazenda={...truckSpeech,cdEquipamento:'TRUCK-SPEECH-FUNDO-25',descFrente:'Fazenda Fundo 25'};
       t.aplicarTelemetria([truckSpeechFazenda]);
       const truckSpeechFazendaRow=t.frota().find(e=>e.id==='TRUCK-SPEECH-FUNDO-25');
@@ -396,7 +398,7 @@ with sync_playwright() as pw:
       ok(!t.frota().find(e=>e.id==='4468-SEM-REF-VALIDA').frenteInferida,'Caçamba, Munck e Bombeiro não contam como referências de frente');
 
       t.reset(); t.capturarFalas();
-      api.configurar({calcularLocal:false,voz:true,notificacao:false,popup:false,som:false,vibrar:false});
+      api.configurar({calcularLocal:false,alertarAguardandoCarregamento:true,voz:true,notificacao:false,popup:false,som:false,vibrar:false});
       const truckActive={...caminhao4468,cdEquipamento:'4468-ALERTA-ATIVO',geohash:''};
       t.aplicarTelemetria([truckActive]);
       const truckActiveRow=t.frota().find(e=>e.id==='4468-ALERTA-ATIVO'), inicioAlertaAtivo=Date.now();
@@ -419,6 +421,7 @@ with sync_playwright() as pw:
       ok(chipAtivo && chipHistorico,'alerta ativo e histórico identificam explicitamente a localização como Frente inferida');
 
       t.reset();
+      api.configurar({alertarAguardandoCarregamento:true});
       const grupoSemFrente={...truckSpeech,cdEquipamento:'TRUCK-GROUP-FRONT',descGrupoEquipamento:'Frente 3'};
       delete grupoSemFrente.descFrente;
       t.aplicarTelemetria([grupoSemFrente]);

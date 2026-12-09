@@ -442,8 +442,8 @@ assert.equal(policy.categoria('', 'ALARME_CANAV_VEL_USINA_23'), 'velocidade');
   assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...tpl, operacao: '965 - Comprimindo Ar' }), { ...tpl, operacao: '965 - Comprimindo Ar' }), 5);
   assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...tpl, operacao: '977 - Aferição' }), { ...tpl, operacao: '977 - Aferição' }), 10);
   assert.equal(policy.limiteParada({}, policy.paradaImprodutiva({ ...tpl, operacao: '981 - Abastecimento de Produto' }), { ...tpl, operacao: '981 - Abastecimento de Produto' }), 10);
-  assert.equal(policy.limiteSemApontamento({}, tpl), 1);
-  assert.equal(policy.limiteRefeicao({}, tpl), 60);
+  assert.equal(policy.limiteSemApontamento({}, tpl), 5);
+  assert.equal(policy.limiteRefeicao({}, tpl), 57);
   assert.equal(policy.limiteRefeicao({}, tplVinhaca), 33);
   assert.equal(policy.limiteRefeicao({}, tplSoja), 30);
 
@@ -814,6 +814,33 @@ assert.equal(policy.caminhaoNoAguarde({ nome: '4461 - Caminhão Canavieiro', tip
 assert.equal(policy.caminhaoNoAguarde({ nome: '4461 - Caminhão Canavieiro', tipo: 'CAMINHAO CANAVIEIRO', operacao: 'AG. CARREG.' }), true);
 assert.equal(policy.caminhaoNoAguarde({ nome: '4461 - Caminhão Canavieiro', tipo: 'CAMINHAO CANAVIEIRO', operacao: 'No aguarde' }), true);
 assert.equal(policy.caminhaoNoAguarde({ nome: '4461 - Caminhão Canavieiro', tipo: 'CAMINHAO CANAVIEIRO', operacao: '920 - Fila Única', cdOperacao: '920' }), true);
+
+// Apontamentos imediatos solicitados: 986, 903, 963, 987, 943 e 964 (fora da Usina) + GPS Usina Fundo 25
+for (const [cod, op, idEsperado] of [
+  ['986', '986 - Equipamento em Manutencao', 'emManutencao'],
+  ['903', '903 - Manutenção Corretiva Op. - HR', 'manCorOperador'],
+  ['963', '963 - check-list', 'checklist'],
+  ['987', '987 - Higiene Pessoal', 'higienePessoal'],
+  ['943', '943 - Equip Encalhado', 'equipamentoEncalhado'],
+]) {
+  const pIm = policy.paradaImprodutiva({ cdOperacao: cod, operacao: op, cdFazenda: '18' });
+  assert.ok(pIm && pIm.id === idEsperado && pIm.imediato === true, `apontamento ${cod} (${op}) deve gerar alerta imediato`);
+}
+assert.equal(pSeqFora.imediato, true, '964 fora da Usina deve gerar alerta imediato');
+assert.equal(
+  policy.paradaImprodutiva({ cdOperacao: '964', operacao: '964 - Ag. Sequenc. de Trabalho', cdFazenda: '0', lat: -21.4917, lon: -51.0314 }),
+  null,
+  '964 dentro da cerca GPS da Usina Fundo 25 (mesmo sem cdFazenda) não deve alarmar'
+);
+
+// Operação 980 (Uniport / Abastecimento Insumo Motor Ligado): permitida com limite de 30 s (SAIR_APONT_ABAST_INS_ML)
+const uniport980 = { operacaoConfirmada: true, nome: '74072 - PV JACTO UNIPORT 3030', cdOperacao: '980', operacao: '980 - Abastecimento Insumo Motor Ligado', motor: true, rpm: 1400 };
+const det980 = policy.abastecendoComMotorLigado(uniport980);
+assert.ok(det980 && det980.permitidoComLimite === true && det980.limiteSegundos === 30 && det980.regraPortal === 'SAIR_APONT_ABAST_INS_ML', '980 Uniport deve ser permitido com limite de 30 s (SAIR_APONT_ABAST_INS_ML)');
+assert.equal(policy.paradaImprodutiva(uniport980), null, '980 não deve duplicar em paradaImprodutiva');
+assert.equal(policy.paradaImprodutiva({ operacao: '971 - Aguardando Manobra de Transbordo' }).min, 1, 'AGUARDANDO MANOBRA TRANSB >= 1 min (SGPA 09/12/2026)');
+assert.equal(policy.paradaImprodutiva({ operacao: '3500 - Lavagem de Equipamento' }).min, 40, 'LAVAGEM DE EQUIPAMENTO >= 40 min (SGPA 09/12/2026)');
+assert.ok(policy.PRESETS_OFICIAIS.every(p => p.patch.flowUltimoCaminhaoAtivo === false), 'todos os perfis padrão devem manter flowUltimoCaminhaoAtivo desativado');
 
 console.log('test-alerts-policy: contrato integrado e inteligência COA v3.0 + v4.0 + v5.0 + v5.1 + v5.2 + v6.0 + v6.1 + v6.2 + v6.4 + v6.5 + v6.7 passaram.');
 
