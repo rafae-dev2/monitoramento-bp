@@ -743,7 +743,7 @@ async function operarPresetNuvem(subacao, corpo) {
 /* ------------------------------------------------------------------ */
 
 const SYNC_CACHE_TTL_MS = 3000; // colapsa leituras simultâneas de todos os PCs da sala em 1 RPC/3s (< 15 MB/mês no Supabase Free)
-const SYNC_RPC_RETRY_COOLDOWN_MS = 300_000; // se migração SQL ainda não aplicada, evita repetir RPC por 5 min
+const SYNC_RPC_RETRY_COOLDOWN_MS = 60_000; // se migração SQL ainda não aplicada, tenta novamente em 1 min
 const SYNC_MEMORIA_MAX = 120;
 const syncSalaMemoria = [];
 let syncSalaSeqMem = 0;

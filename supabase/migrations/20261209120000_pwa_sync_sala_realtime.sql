@@ -293,4 +293,5 @@ end;
 $pwa_sync_rpc$;
 
 revoke all on function public.pwa_sync_rpc(text, jsonb) from public;
-grant execute on function public.pwa_sync_rpc(text, jsonb) to anon, authenticated;
+grant execute on function public.pwa_sync_rpc(text, jsonb) to anon, authenticated, service_role;
+notify pgrst, 'reload schema';
