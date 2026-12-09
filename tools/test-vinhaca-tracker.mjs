@@ -666,7 +666,33 @@ test('ciclo fechado registra TODAS as paradas (abastecimento, manutenção, chec
   assert.ok(tipos.has('refeicao'), 'deve registrar parada de refeição');
 });
 
+test('telemetria avançada do Cockpit 3D expõe RPM, estado de motor e coordenadas GPS em caminhões e tratores', () => {
+  const trAtivo = trackerMod.resumirTrator({
+    id: 'TR-32268',
+    numero: '32268',
+    operador: '1044 - JOÃO BATISTA',
+    cdFazenda: '177',
+    descFazenda: 'Fazenda Boa Esperança',
+    operacao: 'Aplicação Vinhaça Localizada',
+    velocidade: 7,
+    vlParametro4: 1790,
+    motor: true,
+    lat: -21.548,
+    lon: -51.098,
+    atraso: 4,
+  }, Date.now());
+  assert.equal(trAtivo.rpm, 1790);
+  assert.equal(trAtivo.velocidade, 7);
+  assert.equal(trAtivo.motor, true);
+  assert.deepEqual(trAtivo.pos, { lat: -21.548, lon: -51.098 });
 
-
-
+  const sim = trackerMod.criarSimulador();
+  const est = sim.obterEstado();
+  const emIda = est.ativos.find((c) => c.fase === trackerMod.FASES.IDA_CARREGADO);
+  const emDesc = est.ativos.find((c) => c.fase === trackerMod.FASES.DESCARREGANDO);
+  const tr32268 = est.tratores.find((t) => t.numero === '32268');
+  assert.ok(emIda && emIda.rpm >= 1400, 'Scania em cruzeiro carregado deve expor RPM realista');
+  assert.ok(emDesc && emDesc.rpm >= 1100, 'Scania em descarga PTO deve expor RPM da tomada de força');
+  assert.ok(tr32268 && tr32268.rpm >= 1700 && tr32268.pos, 'Trator T8 simulado deve expor RPM e posição GPS');
+});
 

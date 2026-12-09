@@ -21,6 +21,10 @@
   var modoAmbiente = 'auto'; // 'auto' | 'dia' | 'entardecer' | 'noite'
   var estacoesExpandidasManual = { usina: false, oficina: false, lavador: false, posto: false };
   var tabelaAtivosMinimizada = false;
+  var cockpitAberto = true;
+  var focoTelemetriaNum = ''; // número da frota selecionada no Cockpit 3D (ex.: '4617' ou '32268')
+  var CAPACIDADE_RODOTREM_M3 = 60; // 2 tanques de fibra × 30 m³ (Scania 9 Eixos)
+  var CAPACIDADE_TMA_M3 = 22.5;    // Aplicador TMA CVX-22500 (New Holland T8)
   var modoPaginaDedicada = false;
   var velocidadeSim = 20;
   var aberto = false;
@@ -980,6 +984,7 @@
       '    <button type="button" id="vh-btn-refresh" class="vh-btn" title="Buscar leitura ao vivo do SGPA agora">🔄 Atualizar</button>',
       '    <button type="button" id="vh-btn-sim" class="vh-btn">🎮 Simular 3D</button>',
       '    <button type="button" id="vh-btn-vel" class="vh-btn hide">⏩ 20x</button>',
+      '    <button type="button" id="vh-btn-cockpit" class="vh-btn ativo" title="Exibir ou ocultar o Cockpit de Telemetria Avançada 3D">📊 Cockpit</button>',
       '    <button type="button" id="vh-btn-amb" class="vh-btn" title="Alternar iluminação 3D (Automático Brasília / Dia / Entardecer / Noite)">☀️ Auto</button>',
       '    <button type="button" id="vh-btn-tv" class="vh-btn" title="Otimizar layout para Televisão / Videowall">📺 Modo TV</button>',
       '    <button type="button" id="vh-btn-fs" class="vh-btn" title="Alternar tela cheia">⛶ Tela Cheia</button>',
@@ -992,6 +997,7 @@
       '    <span>🎯 Filtro estrito: <b>Caminhões [Transporte de Vinhaça]</b> · <b>Tratores [32268, 32270, 32271]</b></span>',
       '    <span id="vh-tratores-detectados">Tratores online: —</span>',
       '  </div>',
+      '  <section class="vh-adv-telemetry" id="vh-adv-telemetry" aria-label="Telemetria avançada em tempo real da operação de vinhaça"></section>',
       '  <div class="vh-loading-popups" id="vh-loading-popups"></div>',
       '  <!-- FAIXA 1: COMPLEXO INDUSTRIAL USINA (FUNDO 25) · PÁTIO + OFICINA 986 + LAVADOR 929 + POSTO 901/906 -->',
       '  <div class="vh-usina-complex hide" id="vh-usina-complex">',
@@ -1099,6 +1105,8 @@
       '        <span class="vh-zone-badge roca" id="vh-roca-status-badge">CAMPO</span>',
       '      </div>',
       '      <div class="vh-unload-stage" id="vh-unload-stage">',
+      '        <div class="vh-roca-backdrop" aria-hidden="true"></div>',
+      '        <div class="vh-roca-ground-track" aria-hidden="true"></div>',
       '        <div id="vh-unload-content"></div>',
       '        <div class="vh-t8-strip" id="vh-t8-status-grid"></div>',
       '      </div>',
@@ -1113,15 +1121,19 @@
       '    </aside>',
       '    <div class="vh-highway">',
       '      <div class="vh-lane ida" id="vh-lane-ida">',
+      '        <div class="vh-scene-backdrop" aria-hidden="true"></div>',
+      '        <div class="vh-atmo-glare" aria-hidden="true"></div>',
       '        <div class="vh-cane-horizon" aria-hidden="true"></div>',
-      '        <span class="vh-lane-label">◀━━━ Ida Carregado para a Roça (Base Fundo 14 ━━━ Roça)</span>',
-      '        <div class="vh-road-bed"><div class="vh-dashes"></div><div class="vh-km-markers" aria-hidden="true"><span>KM 15 · Roça</span><span>KM 10</span><span>KM 5</span><span>KM 0 · Base 14</span></div></div>',
+      '        <span class="vh-lane-label">◀━━━ Ida Carregado (60 m³) para a Roça (Base Fundo 14 ━━━ Roça)</span>',
+      '        <div class="vh-road-bed"><div class="vh-asphalt-sheen" aria-hidden="true"></div><div class="vh-dashes"></div><div class="vh-road-studs" aria-hidden="true"></div><div class="vh-km-markers" aria-hidden="true"><span>KM 15 · Roça</span><span>KM 10</span><span>KM 5</span><span>KM 0 · Base 14</span></div></div>',
       '        <div id="vh-trucks-ida"></div>',
       '      </div>',
       '      <div class="vh-lane volta" id="vh-lane-volta">',
+      '        <div class="vh-scene-backdrop" aria-hidden="true"></div>',
+      '        <div class="vh-atmo-glare" aria-hidden="true"></div>',
       '        <div class="vh-cane-horizon" aria-hidden="true"></div>',
       '        <span class="vh-lane-label">Volta Vazio para Base Fundo 14 ━━━▶</span>',
-      '        <div class="vh-road-bed"><div class="vh-dashes"></div><div class="vh-km-markers" aria-hidden="true"><span>KM 15 · Roça</span><span>KM 10</span><span>KM 5</span><span>KM 0 · Base 14</span></div></div>',
+      '        <div class="vh-road-bed"><div class="vh-asphalt-sheen" aria-hidden="true"></div><div class="vh-dashes"></div><div class="vh-road-studs" aria-hidden="true"></div><div class="vh-km-markers" aria-hidden="true"><span>KM 15 · Roça</span><span>KM 10</span><span>KM 5</span><span>KM 0 · Base 14</span></div></div>',
       '        <div id="vh-trucks-volta"></div>',
       '      </div>',
       '    </div>',
@@ -1147,6 +1159,8 @@
       '      </div>',
       '    </aside>',
       '  </div>',
+      '  <!-- FAIXA 2.5: COCKPIT DE TELEMETRIA AVANÇADA EM TEMPO REAL (MODO SIMULAÇÃO / SGPA REAL) -->',
+      '  <section class="vh-cockpit-panel" id="vh-cockpit-panel" aria-label="Cockpit de Telemetria Avançada do Veículo Selecionado"></section>',
       '  <div class="vh-grid-bottom" id="vh-grid-bottom">',
       '    <section class="vh-card" id="vh-card-ativos">',
       '      <h3><span>🚛 Frota Transporte de Vinhaça em Ciclo</span><span class="vh-card-head-actions"><span id="vh-ativos-count">0</span><button type="button" class="vh-card-min-btn" id="vh-btn-min-ativos" data-toggle-ativos="1" title="Minimizar ou expandir tabela de Frota em Ciclo">— Minimizar</button></span></h3>',
@@ -1187,9 +1201,33 @@
     document.body.appendChild(div);
     overlayEl = div;
 
-    // Delegação única para dock automatizado, minimizar Frota em Ciclo e foco no mapa sem recriar listeners a cada 1s
+    // Delegação única para dock automatizado, cockpit 3D, minimizar Frota em Ciclo e foco no mapa sem recriar listeners a cada 1s
     div.addEventListener('click', function (ev) {
       if (!ev.target || typeof ev.target.closest !== 'function') return;
+      var btnFocusMap = ev.target.closest('[data-focus-map]');
+      if (btnFocusMap) {
+        if (!modoSimulacao) {
+          focarNoMapa(btnFocusMap.getAttribute('data-focus-map'));
+        }
+        return;
+      }
+      var btnCockpitToggle = ev.target.closest('[data-cockpit-toggle]');
+      if (btnCockpitToggle) {
+        cockpitAberto = !cockpitAberto;
+        var bTop = overlayEl.querySelector('#vh-btn-cockpit');
+        if (bTop) bTop.classList.toggle('ativo', cockpitAberto);
+        renderizar();
+        return;
+      }
+      var btnCockpitSel = ev.target.closest('[data-cockpit-select]');
+      if (btnCockpitSel) {
+        focoTelemetriaNum = String(btnCockpitSel.getAttribute('data-cockpit-select') || '');
+        cockpitAberto = true;
+        var bTopSel = overlayEl.querySelector('#vh-btn-cockpit');
+        if (bTopSel) bTopSel.classList.add('ativo');
+        renderizar();
+        return;
+      }
       var btnAtivosToggle = ev.target.closest('[data-toggle-ativos]');
       if (btnAtivosToggle) {
         tabelaAtivosMinimizada = !tabelaAtivosMinimizada;
@@ -1220,12 +1258,32 @@
         }
         return;
       }
-      if (modoSimulacao) return;
       var alvo = ev.target.closest('[data-eq]');
       if (alvo) {
-        focarNoMapa(alvo.getAttribute('data-eq'));
+        var eqAttr = String(alvo.getAttribute('data-eq') || '');
+        var numFoco = String(alvo.getAttribute('data-frota-num') || eqAttr).replace(/^SIM-|^TR-/, '');
+        if (numFoco) {
+          focoTelemetriaNum = numFoco;
+          cockpitAberto = true;
+          var bTopEq = overlayEl.querySelector('#vh-btn-cockpit');
+          if (bTopEq) bTopEq.classList.add('ativo');
+          renderizar();
+          var cpEl = overlayEl.querySelector('#vh-cockpit-panel');
+          if (cpEl && typeof cpEl.scrollIntoView === 'function') {
+            cpEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          }
+        }
       }
     });
+
+    var btnCockpitHeader = div.querySelector('#vh-btn-cockpit');
+    if (btnCockpitHeader) {
+      btnCockpitHeader.addEventListener('click', function () {
+        cockpitAberto = !cockpitAberto;
+        btnCockpitHeader.classList.toggle('ativo', cockpitAberto);
+        renderizar();
+      });
+    }
 
     var btnFechar = div.querySelector('#vh-btn-fechar');
     if (btnFechar) btnFechar.addEventListener('click', fechar);
@@ -1475,17 +1533,422 @@
     return tags.join('');
   }
 
+  function inferirTelemetriaPowertrain(v, ehTrator) {
+    var F = TrackerMod.FASES;
+    var vel = Math.max(0, Number(v && v.velocidade) || 0);
+    var offline = !!(v && v.offline);
+    var motorOn = !offline && (v && v.motor !== false);
+    var rpmReal = Math.max(0, Number(v && v.rpm) || 0);
+    var rpmEstimado = false;
+    var rpm = rpmReal;
+
+    if (!motorOn) {
+      rpm = 0;
+    } else if (rpm < 300) {
+      rpmEstimado = true;
+      if (ehTrator) {
+        rpm = (v.emChuva || v.emManutencao) ? 780 : (vel >= 3 ? Math.min(2100, 1580 + vel * 34) : 1680);
+      } else if (v.fase === F.DESCARREGANDO) {
+        rpm = 1190;
+      } else if (v.fase === F.IDA_CARREGADO && vel >= 5) {
+        rpm = Math.min(1850, Math.round(1160 + vel * 11.5));
+      } else if (v.fase === F.VOLTA_VAZIO && vel >= 5) {
+        rpm = Math.min(1760, Math.round(1080 + vel * 10));
+      } else {
+        rpm = 650;
+      }
+    }
+
+    var marcha = 'OFF';
+    var regime = 'CHAVE GERAL OFF';
+    var cargaPct = 0;
+    var vazaoM3h = 0;
+
+    if (ehTrator) {
+      var aplicando = motorOn && !v.emChuva && !v.emManutencao && !v.emOficinaExterna && !v.naUsina;
+      if (!motorOn) {
+        marcha = 'OFF';
+        regime = offline ? 'TELEMETRIA OFFLINE' : 'MOTOR DESLIGADO';
+        cargaPct = 0;
+      } else if (aplicando) {
+        marcha = vel >= 4 ? ('F' + Math.min(12, Math.max(5, Math.round(vel + 1))) + ' · TMA') : 'PTO · TMA';
+        regime = 'APLICAÇÃO LOCALIZADA';
+        cargaPct = vel >= 4 ? 78 : 62;
+        vazaoM3h = 54;
+      } else {
+        marcha = 'N · IDLE';
+        regime = v.emChuva ? 'AGUARDO CHUVA (902)' : 'MARCHA LENTA';
+        cargaPct = 18;
+      }
+      var nivelTma = aplicando ? 68 : (v.naUsina || v.emOficinaExterna ? 0 : 42);
+      var volTma = Number(((nivelTma / 100) * CAPACIDADE_TMA_M3).toFixed(1));
+      return {
+        vel: vel,
+        limVel: 30,
+        rpm: rpm,
+        maxRpm: 2200,
+        rpmEstimado: rpmEstimado,
+        motorOn: motorOn,
+        marcha: marcha,
+        regime: regime,
+        cargaPct: cargaPct,
+        nivelPct: nivelTma,
+        volTotalM3: volTma,
+        capTotalM3: CAPACIDADE_TMA_M3,
+        t1M3: volTma,
+        t2M3: 0,
+        pesoCargaTon: Number((volTma * 1.03).toFixed(1)),
+        vazaoM3h: vazaoM3h
+      };
+    }
+
+    var nivel = calcularNivelTanque(v);
+    var volM3 = Number(((nivel / 100) * CAPACIDADE_RODOTREM_M3).toFixed(1));
+    var t1 = Number(Math.min(30, volM3 * 0.5).toFixed(1));
+    var t2 = Number(Math.max(0, volM3 - t1).toFixed(1));
+
+    if (!motorOn) {
+      marcha = 'OFF';
+      regime = offline ? 'CHAVE GERAL / OFFLINE' : 'MOTOR DESLIGADO';
+      cargaPct = 0;
+    } else if (v.fase === F.CARREGANDO) {
+      marcha = 'N · FREIO ESTAC.';
+      regime = 'ENCHIMENTO BASE 14';
+      cargaPct = 22;
+      vazaoM3h = 165;
+    } else if (v.fase === F.DESCARREGANDO) {
+      marcha = 'PTO · BOMBA';
+      regime = 'RECALQUE PARA TMA';
+      cargaPct = 64;
+      vazaoM3h = 195;
+    } else if (vel >= 5) {
+      var gNum = Math.min(12, Math.max(4, Math.round(3 + (vel / 42) * 9)));
+      marcha = gNum + 'ª OPTICRUISE';
+      regime = v.fase === F.IDA_CARREGADO ? 'CRUZEIRO CARREGADO' : 'RETORNO VAZIO';
+      cargaPct = Math.min(98, Math.round((v.fase === F.IDA_CARREGADO ? 56 : 34) + (vel / 45) * 36));
+    } else if (v.paradaCurtaTransito) {
+      marcha = 'D1 · FREIO';
+      regime = 'REDUÇÃO / CRUZAMENTO';
+      cargaPct = 24;
+    } else {
+      marcha = 'N · IDLE';
+      regime = 'MARCHA LENTA';
+      cargaPct = 16;
+    }
+
+    return {
+      vel: vel,
+      limVel: Number(v.limiteVelocidadeKmh) || 44,
+      rpm: rpm,
+      maxRpm: 2200,
+      rpmEstimado: rpmEstimado,
+      motorOn: motorOn,
+      marcha: marcha,
+      regime: regime,
+      cargaPct: cargaPct,
+      nivelPct: nivel,
+      volTotalM3: volM3,
+      capTotalM3: CAPACIDADE_RODOTREM_M3,
+      t1M3: t1,
+      t2M3: t2,
+      pesoCargaTon: Number((volM3 * 1.03).toFixed(1)),
+      vazaoM3h: vazaoM3h
+    };
+  }
+
+  function montarArcoSvgGauge(pct, limPct, corArco, valorTxt, unidTxt, rotuloTopo, subTxt, alertaAtivo) {
+    var p = Math.max(0, Math.min(1, Number(pct) || 0));
+    var lp = Math.max(0, Math.min(1, Number(limPct) || 0.8));
+    var r = 46;
+    var compArco = Math.PI * r; // ~144.51
+    var dashVal = (p * compArco).toFixed(1);
+    var angLim = Math.PI * (1 - lp);
+    var lx1 = (64 + (r - 6) * Math.cos(angLim)).toFixed(1);
+    var ly1 = (62 - (r - 6) * Math.sin(angLim)).toFixed(1);
+    var lx2 = (64 + (r + 5) * Math.cos(angLim)).toFixed(1);
+    var ly2 = (62 - (r + 5) * Math.sin(angLim)).toFixed(1);
+    var angNeedle = (-90 + p * 180).toFixed(1);
+    return [
+      '<div class="vh-gauge-card' + (alertaAtivo ? ' alerta' : '') + '">',
+      '  <div class="vh-gauge-head"><span>' + esc(rotuloTopo) + '</span><b>' + esc(subTxt) + '</b></div>',
+      '  <div class="vh-gauge-svg-wrap">',
+      '    <svg class="vh-gauge-svg" viewBox="0 0 128 76" aria-hidden="true">',
+      '      <path d="M 18 62 A 46 46 0 0 1 110 62" fill="none" stroke="rgba(30,41,59,0.95)" stroke-width="9" stroke-linecap="round"/>',
+      '      <path d="M 18 62 A 46 46 0 0 1 110 62" fill="none" stroke="' + corArco + '" stroke-width="9" stroke-linecap="round" stroke-dasharray="' + dashVal + ' 200"/>',
+      '      <line x1="' + lx1 + '" y1="' + ly1 + '" x2="' + lx2 + '" y2="' + ly2 + '" stroke="#ef4444" stroke-width="2.4" stroke-linecap="round"/>',
+      '      <g transform="translate(64,62) rotate(' + angNeedle + ')">',
+      '        <line x1="0" y1="2" x2="0" y2="-38" stroke="#f8fafc" stroke-width="2.2" stroke-linecap="round"/>',
+      '        <circle cx="0" cy="0" r="4" fill="' + corArco + '" stroke="#0f172a" stroke-width="1.5"/>',
+      '      </g>',
+      '    </svg>',
+      '    <div class="vh-gauge-readout"><strong>' + esc(valorTxt) + '</strong><small>' + esc(unidTxt) + '</small></div>',
+      '  </div>',
+      '</div>'
+    ].join('');
+  }
+
+  function renderizarTelemetriaAvancada(ativos, tratoresLista, historico) {
+    if (!overlayEl) return;
+    var advEl = overlayEl.querySelector('#vh-adv-telemetry');
+    var cpEl = overlayEl.querySelector('#vh-cockpit-panel');
+    var F = TrackerMod.FASES;
+
+    var onlineCaminhoes = ativos.filter(function (c) { return !c.offline; });
+    var emRota = ativos.filter(function (c) { return c.fase === F.IDA_CARREGADO || c.fase === F.VOLTA_VAZIO; });
+    var velSoma = 0;
+    var velPico = 0;
+    var rpmSoma = 0;
+    var rpmCount = 0;
+    var pingSoma = 0;
+    var volEmTransitoM3 = 0;
+
+    ativos.forEach(function (c) {
+      var niv = calcularNivelTanque(c);
+      if (niv > 12) volEmTransitoM3 += (niv / 100) * CAPACIDADE_RODOTREM_M3;
+      if (!c.offline) pingSoma += Math.min(300, Number(c.atrasoSeg) || 0);
+      var pt = inferirTelemetriaPowertrain(c, false);
+      if (pt.motorOn && pt.rpm > 0) {
+        rpmSoma += pt.rpm;
+        rpmCount += 1;
+      }
+    });
+    emRota.forEach(function (c) {
+      var v = Number(c.velocidade) || 0;
+      velSoma += v;
+      if (v > velPico) velPico = v;
+    });
+
+    var velMediaRota = emRota.length ? Math.round(velSoma / emRota.length) : 0;
+    var rpmMedioFrota = rpmCount ? Math.round(rpmSoma / rpmCount) : 0;
+    var pingMedioSeg = onlineCaminhoes.length ? Math.round(pingSoma / onlineCaminhoes.length) : 0;
+    var volAplicadoTurnoM3 = historico.length * CAPACIDADE_RODOTREM_M3;
+    var somaLiquidoMs = 0;
+    var somaBrutoMs = 0;
+    historico.forEach(function (h) {
+      var liq = typeof h.totalLiquidoMs === 'number' ? h.totalLiquidoMs : (Number(h.totalMs) || 0);
+      var par = Number(h.totalParadasMs) || 0;
+      somaLiquidoMs += liq;
+      somaBrutoMs += (typeof h.totalBrutoMs === 'number' ? h.totalBrutoMs : (liq + par));
+    });
+    var eficLiquidaPct = somaBrutoMs > 0 ? Math.round((somaLiquidoMs / somaBrutoMs) * 100) : 100;
+    var vazaoTurnoM3h = somaBrutoMs > 60000
+      ? Math.round((volAplicadoTurnoM3 / (somaBrutoMs / 3600000)) * Math.max(1, Math.min(4, emRota.length || 1)))
+      : (ativos.some(function (c) { return c.fase === F.DESCARREGANDO; }) ? 195 : (emRota.length * 60));
+
+    // Escolha automática inteligente do veículo em foco no Cockpit se nenhum estiver travado
+    var todosSelecionaveis = [];
+    ativos.forEach(function (c) { todosSelecionaveis.push({ tipo: 'caminhao', num: String(c.numero), obj: c }); });
+    tratoresLista.forEach(function (t) { todosSelecionaveis.push({ tipo: 'trator', num: String(t.numero), obj: t }); });
+
+    var itemFoco = null;
+    if (focoTelemetriaNum) {
+      itemFoco = todosSelecionaveis.find(function (x) { return x.num === String(focoTelemetriaNum); }) || null;
+    }
+    if (!itemFoco && todosSelecionaveis.length) {
+      itemFoco =
+        todosSelecionaveis.find(function (x) { return x.tipo === 'caminhao' && x.obj.fase === F.DESCARREGANDO; }) ||
+        todosSelecionaveis.find(function (x) { return x.tipo === 'caminhao' && x.obj.fase === F.IDA_CARREGADO; }) ||
+        todosSelecionaveis.find(function (x) { return x.tipo === 'caminhao' && x.obj.fase === F.CARREGANDO; }) ||
+        todosSelecionaveis.find(function (x) { return x.tipo === 'caminhao' && x.obj.fase === F.VOLTA_VAZIO; }) ||
+        todosSelecionaveis[0];
+      if (itemFoco) focoTelemetriaNum = itemFoco.num;
+    }
+
+    if (advEl) {
+      var chipsHtml = todosSelecionaveis.map(function (it) {
+        var sel = itemFoco && itemFoco.num === it.num;
+        var off = !!it.obj.offline;
+        var ico = it.tipo === 'trator' ? '🚜' : '🚛';
+        var velChip = (Number(it.obj.velocidade) || 0) >= 3 ? (' · ' + it.obj.velocidade + 'km/h') : '';
+        return '<button type="button" class="vh-cam-chip' + (sel ? ' ativo' : '') + (off ? ' off' : '') + '" data-cockpit-select="' + esc(it.num) + '" title="Inspecionar telemetria ao vivo de ' + esc(it.num) + '">' +
+          '<span class="vh-cam-dot"></span>' + ico + ' <b>' + esc(it.num) + '</b>' + esc(velChip) +
+          '</button>';
+      }).join('');
+
+      advEl.innerHTML = [
+        '<div class="vh-adv-metrics">',
+        '  <div class="vh-adv-cell">',
+        '    <span class="vh-adv-lbl">🧪 Volume Turno / Em Rota</span>',
+        '    <strong class="vh-adv-val ouro">' + volAplicadoTurnoM3 + ' m³ <small>entregues · +' + Math.round(volEmTransitoM3) + ' m³ nos tanques</small></strong>',
+        '  </div>',
+        '  <div class="vh-adv-cell">',
+        '    <span class="vh-adv-lbl">⚡ Vazão Operacional</span>',
+        '    <strong class="vh-adv-val verde">~' + vazaoTurnoM3h + ' m³/h <small>rodotrem 2×30 m³ fibra</small></strong>',
+        '  </div>',
+        '  <div class="vh-adv-cell">',
+        '    <span class="vh-adv-lbl">🏎️ Cinemática Rodovia</span>',
+        '    <strong class="vh-adv-val azul">' + velMediaRota + ' km/h <small>pico ' + velPico + ' km/h · ' + (rpmMedioFrota ? rpmMedioFrota + ' RPM' : 'lim. 44 km/h') + '</small></strong>',
+        '  </div>',
+        '  <div class="vh-adv-cell">',
+        '    <span class="vh-adv-lbl">📡 Link GPS &amp; Eficiência</span>',
+        '    <strong class="vh-adv-val">' + onlineCaminhoes.length + '/' + ativos.length + ' on <small>ping ~' + pingMedioSeg + 's · ciclo líq. ' + eficLiquidaPct + '%</small></strong>',
+        '  </div>',
+        '</div>',
+        '<div class="vh-cam-bar">',
+        '  <span class="vh-cam-title">🎮 Câmera Telemetria 3D:</span>',
+        '  <div class="vh-cam-list">' + (chipsHtml || '<span class="vh-cam-empty">Aguardando frota SGPA ou ative 🎮 Simular 3D</span>') + '</div>',
+        '</div>'
+      ].join('');
+    }
+
+    if (!cpEl) return;
+    cpEl.classList.toggle('hide', !cockpitAberto || !itemFoco);
+    if (!cockpitAberto || !itemFoco) return;
+
+    var ehTr = itemFoco.tipo === 'trator';
+    var vObj = itemFoco.obj;
+    var ptFoco = inferirTelemetriaPowertrain(vObj, ehTr);
+    var eqMapId = String(vObj.idEquipamento || vObj.id || vObj.numero);
+    var posGps = ehTr ? vObj.pos : vObj.ultimaPos;
+    var coordsTxt = (posGps && typeof posGps.lat === 'number' && typeof posGps.lon === 'number')
+      ? (posGps.lat.toFixed(5) + ', ' + posGps.lon.toFixed(5))
+      : 'Aguardando fix GPS';
+    var rumoDeg = (!ehTr && typeof vObj.rumoGraus === 'number') ? Math.round(vObj.rumoGraus) : 0;
+    var rumoCard = (!ehTr && vObj.rumoCardeal) ? vObj.rumoCardeal : (ptFoco.vel >= 3 ? 'ROTA' : 'ESTAC.');
+    var distBaseTxt = (!ehTr && typeof vObj.distanciaBaseKm === 'number') ? (vObj.distanciaBaseKm.toFixed(2) + ' km') : '—';
+    var odoCicloTxt = (!ehTr && typeof vObj.distanciaPercorridaKm === 'number') ? (vObj.distanciaPercorridaKm.toFixed(2) + ' km') : '0.00 km';
+    var etaFocoTxt = (!ehTr && typeof vObj.etaMin === 'number') ? ('~' + vObj.etaMin + ' min') : (ehTr ? 'Em Talhão' : (vObj.metaFase ? vObj.metaFase.curto : '—'));
+    var pingFocoTxt = vObj.offline ? ('OFF (' + TrackerMod.formatarMin((vObj.atrasoSeg || 0) * 1000) + ')') : ((Number(vObj.atrasoSeg) || 0) + 's');
+    var spriteFoco = ehTr ? 'assets/vinhaca/trator-vinhaca.webp' : 'assets/vinhaca/scania-9eixos.webp';
+    var modeloTitulo = ehTr
+      ? ('New Holland T8 · TMA CVX-22500 — Frota ' + vObj.numero)
+      : ('Scania P420 6x4 · Rodotrem 9 Eixos Fibra — Frota ' + vObj.numero);
+    var faseRotulo = ehTr
+      ? (vObj.operacao || 'Aplicação de Vinhaça Localizada')
+      : ((vObj.metaFase ? vObj.metaFase.icone + ' ' + vObj.metaFase.rotulo : vObj.fase) + (vObj.operacao ? ' · ' + vObj.operacao : ''));
+
+    var corVel = (!ehTr && vObj.alertaVelocidade) ? '#ef4444' : (ptFoco.vel >= 5 ? '#38bdf8' : '#64748b');
+    var corRpm = ptFoco.rpm >= 1750 ? '#f59e0b' : (ptFoco.motorOn ? '#10b981' : '#64748b');
+    var gaugeVelHtml = montarArcoSvgGauge(
+      ptFoco.vel / 60,
+      ptFoco.limVel / 60,
+      corVel,
+      String(ptFoco.vel),
+      'km/h (lim. ' + ptFoco.limVel + ')',
+      'VELOCÍMETRO GPS',
+      ptFoco.marcha,
+      !ehTr && vObj.alertaVelocidade
+    );
+    var gaugeRpmHtml = montarArcoSvgGauge(
+      ptFoco.rpm / ptFoco.maxRpm,
+      0.86,
+      corRpm,
+      String(ptFoco.rpm),
+      (ptFoco.rpmEstimado ? 'RPM (regime est.)' : 'RPM ECU SGPA') + ' · Carga ' + ptFoco.cargaPct + '%',
+      ehTr ? 'MOTOR FPT CURSOR 9' : 'MOTOR SCANIA DC13',
+      ptFoco.regime,
+      false
+    );
+
+    var tanquesHtml = ehTr
+      ? [
+        '<div class="vh-tank-twin-card">',
+        '  <div class="vh-gauge-head"><span>TANQUE TMA CVX-22500</span><b>' + ptFoco.volTotalM3 + ' / ' + CAPACIDADE_TMA_M3 + ' m³ (' + ptFoco.nivelPct + '%)</b></div>',
+        '  <div class="vh-fibertanks-wrap single">',
+        '    <div class="vh-fibertank tma">',
+        '      <div class="vh-fibertank-liquid" style="height:' + ptFoco.nivelPct + '%"><span class="vh-liquid-wave"></span></div>',
+        '      <span class="vh-fibertank-lbl">TMA Injetor · ' + ptFoco.volTotalM3 + ' m³</span>',
+        '    </div>',
+        '  </div>',
+        '  <div class="vh-tank-submeta"><span>Massa líq.: <b>' + ptFoco.pesoCargaTon + ' t</b></span><span>Vazão: <b>' + (ptFoco.vazaoM3h ? '~' + ptFoco.vazaoM3h + ' m³/h' : 'Standby') + '</b></span></div>',
+        '</div>'
+      ].join('')
+      : [
+        '<div class="vh-tank-twin-card">',
+        '  <div class="vh-gauge-head"><span>GÊMEO TANQUES DE FIBRA (2×30 m³)</span><b>' + ptFoco.volTotalM3 + ' / 60 m³ (' + ptFoco.nivelPct + '%)</b></div>',
+        '  <div class="vh-fibertanks-wrap">',
+        '    <div class="vh-fibertank">',
+        '      <span class="vh-tank-dome" aria-hidden="true"></span>',
+        '      <div class="vh-fibertank-liquid" style="height:' + ptFoco.nivelPct + '%"><span class="vh-liquid-wave"></span></div>',
+        '      <span class="vh-fibertank-lbl">Tanque 1 · ' + ptFoco.t1M3 + ' m³</span>',
+        '    </div>',
+        '    <div class="vh-fibertank">',
+        '      <span class="vh-tank-dome" aria-hidden="true"></span>',
+        '      <div class="vh-fibertank-liquid" style="height:' + ptFoco.nivelPct + '%"><span class="vh-liquid-wave w2"></span></div>',
+        '      <span class="vh-fibertank-lbl">Tanque 2 · ' + ptFoco.t2M3 + ' m³</span>',
+        '    </div>',
+        '  </div>',
+        '  <div class="vh-tank-submeta"><span>Carga líquida: <b>' + ptFoco.pesoCargaTon + ' t</b></span><span>Fluxo: <b>' + (ptFoco.vazaoM3h ? '⚡ ~' + ptFoco.vazaoM3h + ' m³/h' : (ptFoco.nivelPct >= 90 ? 'Cheio · Lacrado' : 'Vazio')) + '</b></span></div>',
+        '</div>'
+      ].join('');
+
+    var tvFoco = (!ehTr && vObj.temposVivos) ? vObj.temposVivos : {};
+    var splitsHtml = ehTr ? '' : [
+      '<div class="vh-cockpit-splits">',
+      '  <div class="vh-split-pill' + (vObj.fase === F.AGUARDANDO_CARREGAMENTO ? ' on' : '') + '"><span>⏳ Ag. Base 14</span><b>' + esc(TrackerMod.formatarCronometro(tvFoco.aguardando_carregamento || 0)) + '</b></div>',
+      '  <div class="vh-split-pill' + (vObj.fase === F.CARREGANDO ? ' on' : '') + '"><span>🧪 Carregamento</span><b>' + esc(TrackerMod.formatarCronometro(tvFoco.carregando || 0)) + '</b></div>',
+      '  <div class="vh-split-pill' + (vObj.fase === F.IDA_CARREGADO ? ' on' : '') + '"><span>🚛 Ida Carregado</span><b>' + esc(TrackerMod.formatarCronometro(tvFoco.ida_carregado || 0)) + '</b></div>',
+      '  <div class="vh-split-pill' + (vObj.fase === F.AGUARDANDO_DESCARREGAMENTO ? ' on' : '') + '"><span>⏱ Fila na Roça</span><b>' + esc(TrackerMod.formatarCronometro(tvFoco.aguardando_descarregamento || 0)) + '</b></div>',
+      '  <div class="vh-split-pill' + (vObj.fase === F.DESCARREGANDO ? ' on' : '') + '"><span>💧 Descarga PTO</span><b>' + esc(TrackerMod.formatarCronometro(tvFoco.descarregando || 0)) + '</b></div>',
+      '  <div class="vh-split-pill' + (vObj.fase === F.VOLTA_VAZIO ? ' on' : '') + '"><span>↩ Volta Vazio</span><b>' + esc(TrackerMod.formatarCronometro(tvFoco.volta_vazio || 0)) + '</b></div>',
+      '</div>'
+    ].join('');
+
+    cpEl.innerHTML = [
+      '<div class="vh-cockpit-head">',
+      '  <div class="vh-cockpit-id">',
+      '    <img class="vh-cockpit-thumb" src="' + spriteFoco + '" alt="' + esc(modeloTitulo) + '">',
+      '    <div>',
+      '      <div class="vh-cockpit-title-row">',
+      '        <span class="vh-cockpit-live-tag">' + (vObj.offline ? '🔌 OFFLINE' : '🟢 TELEMETRIA VIVA') + '</span>',
+      '        <strong>' + esc(modeloTitulo) + '</strong>',
+      (!ehTr ? '        <span class="vh-tag destaque">Ciclo #' + esc(vObj.cicloNumero || 1) + '</span>' : ''),
+      '      </div>',
+      '      <div class="vh-cockpit-sub">' + esc(faseRotulo) + ' · 📍 ' + esc(ehTr ? (vObj.local || 'Campo') : (vObj.fundoDestino || vObj.localAtual || 'Circuito Base 14')) + '</div>',
+      '    </div>',
+      '  </div>',
+      '  <div class="vh-cockpit-actions">',
+      renderizarMotoristaPill(vObj.operador, true),
+      (!modoSimulacao ? '    <button type="button" class="vh-btn vh-btn-map-focus" data-focus-map="' + esc(eqMapId) + '" title="Centralizar este veículo no mapa principal SGPA">📍 Ver no Mapa</button>' : ''),
+      '    <button type="button" class="vh-card-min-btn" data-cockpit-toggle="1" title="Recolher Cockpit de Telemetria">— Ocultar</button>',
+      '  </div>',
+      '</div>',
+      '<div class="vh-cockpit-grid">',
+      gaugeVelHtml,
+      gaugeRpmHtml,
+      tanquesHtml,
+      '  <div class="vh-gps-vector-card">',
+      '    <div class="vh-gauge-head"><span>VETOR GPS &amp; NAVEGAÇÃO</span><b>Ping: ' + esc(pingFocoTxt) + '</b></div>',
+      '    <div class="vh-gps-body">',
+      '      <div class="vh-compass-box" title="Rumo magnético GPS">',
+      '        <svg class="vh-compass-svg" viewBox="0 0 64 64" aria-hidden="true">',
+      '          <circle cx="32" cy="32" r="27" fill="rgba(15,23,42,0.92)" stroke="rgba(56,189,248,0.45)" stroke-width="2"/>',
+      '          <text x="32" y="13" text-anchor="middle" fill="#7dd3fc" font-size="8" font-weight="800">N</text>',
+      '          <g transform="translate(32,32) rotate(' + rumoDeg + ')">',
+      '            <polygon points="0,-16 5,8 0,4 -5,8" fill="#34d399"/>',
+      '          </g>',
+      '        </svg>',
+      '        <span>' + (rumoDeg ? rumoDeg + '° ' : '') + esc(rumoCard) + '</span>',
+      '      </div>',
+      '      <div class="vh-gps-kv">',
+      '        <div><span>Dist. Base 14:</span><b>' + esc(distBaseTxt) + '</b></div>',
+      '        <div><span>Odômetro Ciclo:</span><b>' + esc(odoCicloTxt) + '</b></div>',
+      '        <div><span>ETA Destino:</span><b>' + esc(etaFocoTxt) + '</b></div>',
+      '        <div><span>Coord. GPS:</span><b>' + esc(coordsTxt) + '</b></div>',
+      '      </div>',
+      '    </div>',
+      '  </div>',
+      '</div>',
+      splitsHtml
+    ].join('');
+  }
+
   function renderizarHudBubble(c, compacto) {
+    var pt = inferirTelemetriaPowertrain(c, false);
     var velTxt = c.velocidade > 0
-      ? (c.velocidade + ' km/h' + (!compacto && c.rpm >= 400 ? ' · ' + c.rpm + ' rpm' : ''))
-      : (c.paradaCurtaTransito ? '0 km/h (Trânsito)' : (c.metaFase ? c.metaFase.curto : ''));
+      ? (c.velocidade + ' km/h' + (!compacto && pt.rpm >= 400 ? ' · ' + pt.rpm + ' rpm' : ''))
+      : (c.paradaCurtaTransito ? '0 km/h (Freio)' : (c.metaFase ? c.metaFase.curto : ''));
+    var gearPill = (!compacto && pt.motorOn)
+      ? '<span class="vh-hud-gear">' + esc(pt.marcha) + ' · ' + pt.volTotalM3 + 'm³</span>'
+      : '';
     return [
       renderizarAlertaManutencaoTopo(c),
       '<div class="vh-hud-bubble fase-' + esc(c.fase) + (c.alertaManutencaoForaUsina ? ' manut-alerta' : '') + (compacto ? ' compact' : '') + '">',
       '  <div class="vh-hud-top">',
-      '    <span class="vh-hud-frota">Frota ' + esc(c.numero) + ' · Ciclo #' + esc(c.cicloNumero || 1) + '</span>',
+      '    <span class="vh-hud-frota">Frota ' + esc(c.numero) + ' · #' + esc(c.cicloNumero || 1) + '</span>',
       '    <span class="vh-hud-vel' + (c.alertaVelocidade ? ' vel-alerta' : '') + '">' + esc(velTxt) + '</span>',
       '  </div>',
+      (gearPill ? '  <div class="vh-hud-powertrain-row">' + gearPill + '</div>' : ''),
       '  ' + renderizarMotoristaPill(c.operador, compacto),
       '  <div class="vh-hud-tags">' + montarTagsHud(c) + '</div>',
       '</div>'
@@ -1557,14 +2020,17 @@
       var chave = item.chave;
       ativosChaves.add(chave);
       var nivel = calcularNivelTanque(cam);
-      var movendo = !cam.paradaCurtaTransito && (cam.velocidade >= 5 || cam.fase === TrackerMod.FASES.IDA_CARREGADO || cam.fase === TrackerMod.FASES.VOLTA_VAZIO);
+      var velNum = Math.max(0, Number(cam.velocidade) || 0);
+      var movendo = !cam.paradaCurtaTransito && (velNum >= 5 || cam.fase === TrackerMod.FASES.IDA_CARREGADO || cam.fase === TrackerMod.FASES.VOLTA_VAZIO);
       var motorLigado = cam.motor !== false && !cam.offline;
+      var emFoco = focoTelemetriaNum && String(cam.numero) === String(focoTelemetriaNum);
       var clsActor = 'vh-truck-actor dir-' + direcao +
         (movendo ? ' movendo' : '') +
         (motorLigado ? ' motor-ligado' : '') +
         (cam.paradaCurtaTransito ? ' parada-curta' : '') +
         (cam.alertaVelocidade ? ' vel-alerta' : '') +
         (item.hudElevado ? ' hud-elevado' : '') +
+        (emFoco ? ' foco-cockpit' : '') +
         (cam.offline ? ' offline' : '');
 
       var actor = existentes.get(chave);
@@ -1575,11 +2041,15 @@
           '<div class="vh-hud-slot"></div>',
           '<span class="vh-hud-stem" aria-hidden="true"></span>',
           '  <div class="vh-truck-sprite-wrap">',
+          '    <span class="vh-target-ring" aria-hidden="true"></span>',
           '    <span class="vh-headlight" aria-hidden="true"></span>',
+          '    <span class="vh-roof-leds" aria-hidden="true"></span>',
           '    <span class="vh-taillight" aria-hidden="true"></span>',
+          '    <span class="vh-brakelight" aria-hidden="true"></span>',
           '    <span class="vh-exhaust" aria-hidden="true"></span>',
           '    <span class="vh-dust" aria-hidden="true"></span>',
           '    <span class="vh-dust d2" aria-hidden="true"></span>',
+          '    <span class="vh-dust d3" aria-hidden="true"></span>',
           '    <span class="vh-wheel-blur w1" aria-hidden="true"></span>',
           '    <span class="vh-wheel-blur w2" aria-hidden="true"></span>',
           '    <span class="vh-wheel-blur w3" aria-hidden="true"></span>',
@@ -1593,11 +2063,21 @@
       if (actor.className !== clsActor) actor.className = clsActor;
       var eqId = String(cam.idEquipamento || cam.numero);
       if (actor.getAttribute('data-eq') !== eqId) actor.setAttribute('data-eq', eqId);
-      if (actor.getAttribute('title') !== 'Clique para focar no mapa principal') {
-        actor.setAttribute('title', 'Clique para focar no mapa principal');
+      if (actor.getAttribute('data-frota-num') !== String(cam.numero)) actor.setAttribute('data-frota-num', String(cam.numero));
+      if (actor.getAttribute('title') !== 'Clique para inspecionar telemetria ao vivo no Cockpit 3D') {
+        actor.setAttribute('title', 'Clique para inspecionar telemetria ao vivo no Cockpit 3D');
       }
       var leftStr = item.leftPct.toFixed(1) + '%';
       if (actor.style.left !== leftStr) actor.style.left = leftStr;
+
+      // Física proporcional à velocidade real (suspensão pneumática, rotação das rodas e pluma de terra roxa)
+      var velFis = Math.max(12, Math.min(55, velNum || 32));
+      var suspDur = (0.64 - ((velFis - 12) / 43) * 0.28).toFixed(2) + 's';
+      var wheelDur = (0.34 - ((velFis - 12) / 43) * 0.19).toFixed(2) + 's';
+      var dustScale = ((direcao === 'ida' ? 0.92 : 0.72) + ((velFis - 12) / 43) * 0.48).toFixed(2);
+      actor.style.setProperty('--vh-susp-dur', suspDur);
+      actor.style.setProperty('--vh-wheel-dur', wheelDur);
+      actor.style.setProperty('--vh-dust-scale', dustScale);
 
       var hudHtml = renderizarHudBubble(cam, false);
       if (actor._lastHud !== hudHtml) {
@@ -1611,7 +2091,7 @@
       var wStr = nivel + '%';
       if (tankFill && tankFill.style.width !== wStr) tankFill.style.width = wStr;
       if (tankMeter) {
-        var tTitle = 'Nível do tanque: ' + nivel + '%';
+        var tTitle = 'Nível dos tanques de fibra: ' + nivel + '% (' + ((nivel / 100) * CAPACIDADE_RODOTREM_M3).toFixed(1) + ' m³)';
         if (tankMeter.getAttribute('title') !== tTitle) tankMeter.setAttribute('title', tTitle);
       }
     }
@@ -1631,9 +2111,10 @@
     var offlineTxt = c.offline
       ? '🔌 Offline · Chave Geral' + (c.atrasoSeg >= 60 ? ' (' + TrackerMod.formatarMin(c.atrasoSeg * 1000) + ')' : '')
       : '';
-    var clsCard = 'vh-usina-truck-card' + (c.emChuva ? ' chuva' : '') + (c.offline ? ' offline' : '') + (extraClasse ? ' ' + extraClasse : '');
+    var emFocoU = focoTelemetriaNum && String(c.numero) === String(focoTelemetriaNum);
+    var clsCard = 'vh-usina-truck-card' + (c.emChuva ? ' chuva' : '') + (c.offline ? ' offline' : '') + (emFocoU ? ' foco-cockpit' : '') + (extraClasse ? ' ' + extraClasse : '');
     return [
-      '<div class="' + clsCard + '" data-eq="' + esc(c.idEquipamento || c.numero) + '" title="Clique para focar no mapa">',
+      '<div class="' + clsCard + '" data-eq="' + esc(c.idEquipamento || c.numero) + '" data-frota-num="' + esc(c.numero) + '" title="Clique para inspecionar telemetria no Cockpit 3D">',
       '  <div class="vh-hud-top" style="width:100%">',
       '    <span class="vh-hud-frota">Frota ' + esc(c.numero) + '</span>',
       '    <span class="vh-hud-vel">' + esc(tempoU) + '</span>',
@@ -2315,24 +2796,32 @@
         unloadContent.dataset.activeKey = descKey;
         unloadContent.innerHTML = descarregandoLista.map(function (c) {
           var nivelDesc = calcularNivelTanque(c);
+          var volRestM3 = ((nivelDesc / 100) * CAPACIDADE_RODOTREM_M3).toFixed(1);
           var tratorTxt = c.tratorFrota
             ? 'Trator ' + c.tratorFrota + (c.tratorOperador ? ' (' + c.tratorOperador + ')' : '')
             : 'Trator Aplicador';
           return [
-            '<div class="vh-unload-pair" data-eq="' + esc(c.idEquipamento || c.numero) + '">',
+            '<div class="vh-unload-pair" data-eq="' + esc(c.idEquipamento || c.numero) + '" data-frota-num="' + esc(c.numero) + '" title="Clique para abrir telemetria completa no Cockpit">',
             '  <div class="vh-unload-hud-slot">' + renderizarHudBubble(c, true) + '</div>',
             '  <div class="vh-unload-visual">',
             '    <span class="vh-beacon-glow" aria-hidden="true"></span>',
             '    <span class="vh-tma-spray" aria-hidden="true"></span>',
+            '    <svg class="vh-tma-injectors-fx" viewBox="0 0 90 36" fill="none" aria-hidden="true">',
+            '      <path d="M20 4 L18 32" stroke="#f59e0b" stroke-width="3" stroke-linecap="round" class="vh-inj-jet"/>',
+            '      <path d="M45 4 L45 33" stroke="#fbbf24" stroke-width="3.2" stroke-linecap="round" class="vh-inj-jet j2"/>',
+            '      <path d="M70 4 L72 32" stroke="#d97706" stroke-width="3" stroke-linecap="round" class="vh-inj-jet j3"/>',
+            '    </svg>',
             '    <img class="vh-unload-truck-img" src="assets/vinhaca/scania-9eixos.webp" alt="Scania Branco Descarregando ' + esc(c.numero) + '">',
             '    <svg class="vh-transfer-hose" viewBox="0 0 120 48" fill="none" aria-hidden="true">',
-            '      <path d="M6 26 C35 44, 85 44, 114 22" stroke="#1e293b" stroke-width="8" stroke-linecap="round"/>',
-            '      <path d="M6 26 C35 44, 85 44, 114 22" stroke="#f59e0b" stroke-width="4" stroke-linecap="round" class="vh-hose-flow"/>',
+            '      <path d="M6 26 C35 44, 85 44, 114 22" stroke="#0f172a" stroke-width="9.5" stroke-linecap="round"/>',
+            '      <path d="M6 26 C35 44, 85 44, 114 22" stroke="#f59e0b" stroke-width="4.5" stroke-linecap="round" class="vh-hose-flow"/>',
+            '      <circle cx="8" cy="26" r="4.5" fill="#fbbf24" stroke="#78350f" stroke-width="1.5"/>',
+            '      <circle cx="112" cy="22" r="4.5" fill="#fbbf24" stroke="#78350f" stroke-width="1.5"/>',
             '    </svg>',
             '    <img class="vh-unload-tractor-img" src="assets/vinhaca/trator-vinhaca.webp" alt="Trator com Aplicador de Vinhaça TMA">',
             '  </div>',
             '  <div class="vh-hud-tags" style="justify-content:space-between">',
-            '    <span class="vh-tag destaque vh-unload-tank-tag">🚛 Tanque: ' + nivelDesc + '%</span>',
+            '    <span class="vh-tag destaque vh-unload-tank-tag">🚛 ' + volRestM3 + ' m³ (' + nivelDesc + '%) · ⚡ PTO ~195 m³/h</span>',
             '    <span class="vh-tag trator">🚜 ' + esc(tratorTxt) + '</span>',
             '  </div>',
             '</div>'
@@ -2346,7 +2835,10 @@
           var hudP = pair.querySelector('.vh-unload-hud-slot');
           if (hudP) hudP.innerHTML = renderizarHudBubble(c, true);
           var tankP = pair.querySelector('.vh-unload-tank-tag');
-          if (tankP) tankP.textContent = '🚛 Tanque: ' + calcularNivelTanque(c) + '%';
+          if (tankP) {
+            var nd = calcularNivelTanque(c);
+            tankP.textContent = '🚛 ' + ((nd / 100) * CAPACIDADE_RODOTREM_M3).toFixed(1) + ' m³ (' + nd + '%) · ⚡ PTO ~195 m³/h';
+          }
         });
       }
     } else {
@@ -2355,22 +2847,25 @@
         unloadContent.dataset.activeKey = standbyKey;
         var lblTratores = chovendoNaRoca
           ? '🌧️ Tratores parados por chuva na roça'
-          : 'Tratores (32268 · 32270 · 32271)';
+          : 'Tratores (32268 · 32270 · 32271) · Prontos no Talhão';
         unloadContent.innerHTML = [
           '<div class="vh-standby-tractor">',
-          '  <img src="assets/vinhaca/trator-vinhaca.webp" alt="Trator com Aplicador de Vinhaça">',
+          '  <span class="vh-beacon-glow standby" aria-hidden="true"></span>',
+          '  <img src="assets/vinhaca/trator-vinhaca.webp" alt="Trator New Holland T8 com Aplicador TMA">',
           '  <span class="vh-standby-label">🚜 ' + esc(lblTratores) + '</span>',
           '</div>'
         ].join('');
       }
     }
 
-    // Strip de status em tempo real dos 3 tratores oficiais (32268, 32270, 32271) com nome do operador e alerta se manutenção fora da Usina
+    // Strip de status em tempo real dos 3 tratores oficiais (32268, 32270, 32271) com nome do operador, telemetria e alerta se manutenção fora da Usina
     var t8Grid = overlayEl.querySelector('#vh-t8-status-grid');
     if (t8Grid) {
       t8Grid.innerHTML = tratoresLista.length
         ? tratoresLista.map(function (t) {
-          var cls = 'vh-t8-pill' + (t.emOficinaExterna ? ' cidade' : '') + (t.alertaManutencaoForaUsina ? ' manut-alerta' : '') + (t.emChuva ? ' chuva' : '') + (t.offline ? ' offline' : '');
+          var ptTr = inferirTelemetriaPowertrain(t, true);
+          var focoTr = focoTelemetriaNum && String(t.numero) === String(focoTelemetriaNum);
+          var cls = 'vh-t8-pill' + (t.emOficinaExterna ? ' cidade' : '') + (t.alertaManutencaoForaUsina ? ' manut-alerta' : '') + (t.emChuva ? ' chuva' : '') + (t.offline ? ' offline' : '') + (focoTr ? ' foco-cockpit' : '');
           var stTxt = t.emOficinaExterna
             ? '🏙️ Oficina Terceiro (948)'
             : (t.emChuva
@@ -2384,10 +2879,14 @@
               stTxt += ' · 🔌 Off' + durOffT;
             }
           }
-          return '<div class="' + cls + '" data-eq="' + esc(t.id || t.numero) + '">' +
+          var telTrTxt = ptTr.motorOn
+            ? ((ptTr.vel > 0 ? ptTr.vel + ' km/h · ' : '') + ptTr.rpm + ' RPM')
+            : 'Motor OFF';
+          return '<div class="' + cls + '" data-eq="' + esc(t.id || t.numero) + '" data-frota-num="' + esc(t.numero) + '" title="Clique para inspecionar Trator ' + esc(t.numero) + ' no Cockpit 3D">' +
             (t.alertaManutencaoForaUsina ? renderizarAlertaManutencaoTopo(t) : '') +
             '<div class="vh-t8-row">' +
             '<b>🚜 Trator ' + esc(t.numero) + '</b>' +
+            '<span class="vh-t8-rpm">' + esc(telTrTxt) + '</span>' +
             (t.operador ? '<span class="vh-t8-op">🧑‍✈️ ' + esc(t.operador) + '</span>' : '') +
             '<span>' + esc(t.local || 'Campo') + '</span>' +
             '<span>' + esc(stTxt) + '</span>' +
@@ -2419,7 +2918,7 @@
           : '';
         var clsRocaCard = 'vh-usina-truck-card' + (c.alertaManutencaoForaUsina ? ' manutencao vh-card-manut-alerta' : (c.emChuva ? ' chuva' : '')) + (c.offline ? ' offline' : '');
         return [
-          '<div class="' + clsRocaCard + '" data-eq="' + esc(c.idEquipamento || c.numero) + '" title="Clique para focar no mapa">',
+          '<div class="' + clsRocaCard + '" data-eq="' + esc(c.idEquipamento || c.numero) + '" data-frota-num="' + esc(c.numero) + '" title="Clique para inspecionar telemetria no Cockpit 3D">',
           renderizarAlertaManutencaoTopo(c),
           '  <div class="vh-hud-top" style="width:100%">',
           '    <span class="vh-hud-frota">Frota ' + esc(c.numero) + '</span>',
@@ -2441,12 +2940,15 @@
     overlayEl.querySelector('#vh-wait-desc-count').textContent = String(filaDescarga.length);
     overlayEl.querySelector('#vh-wait-desc-list').innerHTML = filaDescarga.length
       ? filaDescarga.map(function (c) {
-        return '<div class="vh-wait-truck-item' + (c.alertaManutencaoForaUsina ? ' vh-card-manut-alerta' : '') + (c.offline ? ' offline' : '') + '" data-eq="' + esc(c.idEquipamento || c.numero) + '">' +
+        return '<div class="vh-wait-truck-item' + (c.alertaManutencaoForaUsina ? ' vh-card-manut-alerta' : '') + (c.offline ? ' offline' : '') + '" data-eq="' + esc(c.idEquipamento || c.numero) + '" data-frota-num="' + esc(c.numero) + '">' +
           renderizarHudBubble(c, true) +
           '<img class="vh-truck-img-raw" src="assets/vinhaca/scania-9eixos.webp" alt="Scania Branco Aguardando Descarregamento ' + esc(c.numero) + '">' +
           '</div>';
       }).join('')
       : '<div class="vh-wait-empty">Nenhum caminhão aguardando descarregamento na roça.</div>';
+
+    // 7.5) TELEMETRIA AVANÇADA + COCKPIT 3D DO VEÍCULO EM FOCO
+    renderizarTelemetriaAvancada(ativos, tratoresLista, historico);
 
     // 8) Tabela de Frota Ativa (aberta por padrão, com opção de minimizar para ganhar espaço na TV)
     var gridBottom = overlayEl.querySelector('#vh-grid-bottom');

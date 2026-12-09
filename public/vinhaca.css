@@ -3118,3 +3118,880 @@
     font-size: 9px;
   }
 }
+
+/* ==========================================================================
+   NANO BANANA 3 · ULTRA-REALISTIC GAME WORLD + 60FPS PHYSICS + COCKPIT SCADA
+   ========================================================================== */
+
+/* 1. Barra Superior de Telemetria Avançada & Câmera 3D */
+.vh-adv-telemetry {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 14px;
+  background:
+    linear-gradient(135deg, rgba(10, 22, 38, 0.94) 0%, rgba(7, 14, 26, 0.97) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 10px 24px rgba(0, 0, 0, 0.42);
+}
+
+.vh-adv-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.vh-adv-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(15, 26, 44, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.vh-adv-lbl {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #94a3b8;
+}
+
+.vh-adv-val {
+  font-size: 14.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #f8fafc;
+}
+
+.vh-adv-val.ouro { color: #fbbf24; }
+.vh-adv-val.verde { color: #34d399; }
+.vh-adv-val.azul { color: #38bdf8; }
+
+.vh-adv-val small {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #94a3b8;
+  margin-left: 3px;
+}
+
+.vh-cam-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+}
+
+.vh-cam-title {
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #7dd3fc;
+  white-space: nowrap;
+}
+
+.vh-cam-list {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.vh-cam-empty {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.vh-cam-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #cbd5e1;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.vh-cam-chip:hover {
+  transform: translateY(-1px);
+  border-color: rgba(56, 189, 248, 0.72);
+  color: #ffffff;
+}
+
+.vh-cam-chip.ativo {
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.55), rgba(16, 185, 129, 0.35));
+  border-color: #38bdf8;
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.35);
+}
+
+.vh-cam-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 6px rgba(52, 211, 153, 0.8);
+}
+
+.vh-cam-chip.off .vh-cam-dot {
+  background: #64748b;
+  box-shadow: none;
+}
+
+/* 2. Cenários 3D Fotorrealistas Nano Banana 3 (Rodovia Canavieira & Talhão Terra Roxa) */
+.vh-lane {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 14px 28px rgba(0, 0, 0, 0.45);
+}
+
+.vh-scene-backdrop {
+  position: absolute;
+  inset: 0;
+  border-radius: 15px;
+  background-image:
+    linear-gradient(180deg, rgba(8, 17, 30, 0.42) 0%, rgba(12, 24, 34, 0.18) 46%, rgba(18, 16, 14, 0.62) 82%, rgba(15, 20, 28, 0.92) 100%),
+    url('/assets/vinhaca/cenario-rodovia-canavial.webp');
+  background-size: cover;
+  background-position: center 58%;
+  z-index: 0;
+  pointer-events: none;
+  filter: saturate(1.08) contrast(1.04);
+  transition: filter 0.6s ease;
+}
+
+.vh-lane.volta .vh-scene-backdrop {
+  background-position: center 64%;
+  transform: scaleX(-1);
+}
+
+.vh-atmo-glare {
+  position: absolute;
+  inset: 0;
+  border-radius: 15px;
+  background:
+    radial-gradient(52% 48% at 76% 18%, rgba(254, 243, 199, 0.22) 0%, transparent 72%);
+  z-index: 1;
+  pointer-events: none;
+  mix-blend-mode: screen;
+}
+
+#vinhaca-overlay.periodo-entardecer .vh-scene-backdrop,
+#vinhaca-overlay.periodo-entardecer .vh-roca-backdrop {
+  filter: sepia(0.24) saturate(1.32) hue-rotate(-12deg) brightness(0.86) contrast(1.08);
+}
+
+#vinhaca-overlay.periodo-noite .vh-scene-backdrop,
+#vinhaca-overlay.periodo-noite .vh-roca-backdrop {
+  filter: brightness(0.42) saturate(0.78) hue-rotate(18deg) contrast(1.16);
+}
+
+#vinhaca-overlay.periodo-noite .vh-atmo-glare {
+  background: radial-gradient(45% 42% at 80% 16%, rgba(147, 197, 253, 0.16) 0%, transparent 70%);
+}
+
+/* Leito asfáltico 3D com trilhas de pneu, acostamento de terra roxa e tachões refletivos */
+.vh-road-bed {
+  height: 64px;
+  z-index: 2;
+  background:
+    linear-gradient(
+      180deg,
+      #7c3f1d 0 5px,
+      #9a4e24 5px 8px,
+      #333d4b 8px 12px,
+      #1f2631 12px 24px,
+      #27303d 24px 39px,
+      #1b222c 39px 55px,
+      #6b3619 55px 64px
+    );
+  box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.65);
+}
+
+.vh-asphalt-sheen {
+  position: absolute;
+  inset: 10px 0 9px;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.025) 0 18px,
+      transparent 18px 42px
+    );
+  pointer-events: none;
+}
+
+.vh-road-studs {
+  position: absolute;
+  top: 31px;
+  left: -60px;
+  right: -60px;
+  height: 3px;
+  background: repeating-linear-gradient(
+    90deg,
+    transparent 0 43px,
+    #fef08a 43px 47px,
+    transparent 47px 60px
+  );
+  filter: drop-shadow(0 0 4px rgba(250, 204, 21, 0.85));
+  animation: vhRoadLeft 1.1s linear infinite;
+  pointer-events: none;
+}
+
+.vh-lane.volta .vh-road-studs {
+  background: repeating-linear-gradient(
+    90deg,
+    transparent 0 43px,
+    #7dd3fc 43px 47px,
+    transparent 47px 60px
+  );
+  filter: drop-shadow(0 0 4px rgba(56, 189, 248, 0.85));
+  animation: vhRoadRight 1.1s linear infinite;
+}
+
+/* Cenário 3D da Roça (Carreador de Terra Roxa & Talhão de Cana) */
+.vh-unload-stage {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 12px 26px rgba(0, 0, 0, 0.48);
+}
+
+.vh-roca-backdrop {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(180deg, rgba(7, 17, 24, 0.45) 0%, rgba(14, 26, 20, 0.25) 45%, rgba(36, 22, 14, 0.82) 85%, rgba(28, 18, 12, 0.95) 100%),
+    url('/assets/vinhaca/cenario-roca-talhao.webp');
+  background-size: cover;
+  background-position: center 62%;
+  z-index: 0;
+  pointer-events: none;
+  transition: filter 0.6s ease;
+}
+
+.vh-roca-ground-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 54px;
+  background:
+    repeating-linear-gradient(
+      96deg,
+      rgba(120, 53, 24, 0.28) 0 8px,
+      rgba(92, 40, 18, 0.36) 8px 18px
+    ),
+    linear-gradient(180deg, transparent 0%, rgba(45, 23, 13, 0.85) 100%);
+  z-index: 0;
+  pointer-events: none;
+}
+
+#vh-unload-content,
+#vh-t8-status-grid {
+  position: relative;
+  z-index: 2;
+}
+
+/* 3. Física Veicular 60fps em Modo Jogo Real (Preservando scaleX(-1) na Ida!) */
+.vh-truck-actor {
+  --vh-dir-sx: 1;
+  --vh-susp-dur: 0.44s;
+  --vh-wheel-dur: 0.22s;
+  --vh-dust-scale: 1;
+}
+
+.vh-truck-actor.dir-ida {
+  --vh-dir-sx: -1;
+}
+
+.vh-truck-actor.dir-volta {
+  --vh-dir-sx: 1;
+}
+
+/* Mantém orientação exata do Scania (Ida para esquerda, Volta para direita) + física de suspensão */
+.vh-truck-actor .vh-truck-img-raw {
+  transform: scaleX(var(--vh-dir-sx, 1));
+  transform-origin: center bottom;
+  filter: drop-shadow(0 8px 11px rgba(0, 0, 0, 0.88)) contrast(1.04) saturate(1.05);
+}
+
+.vh-truck-actor.movendo .vh-truck-img-raw {
+  animation: vhGameSuspension var(--vh-susp-dur, 0.44s) cubic-bezier(0.42, 0.05, 0.58, 0.95) infinite;
+}
+
+.vh-truck-actor.motor-ligado:not(.movendo) .vh-truck-img-raw {
+  animation: vhGameDieselHarmonic 0.22s ease-in-out infinite alternate;
+}
+
+.vh-truck-actor.parada-curta .vh-truck-img-raw {
+  transform: scaleX(var(--vh-dir-sx, 1)) rotate(0.55deg) translateY(0.5px);
+}
+
+@keyframes vhGameSuspension {
+  0%, 100% {
+    transform: scaleX(var(--vh-dir-sx, 1)) translate3d(0, 0, 0) rotate(0deg);
+  }
+  28% {
+    transform: scaleX(var(--vh-dir-sx, 1)) translate3d(0, -1.7px, 0) rotate(-0.24deg);
+  }
+  56% {
+    transform: scaleX(var(--vh-dir-sx, 1)) translate3d(0, 0.6px, 0) rotate(0.18deg);
+  }
+  80% {
+    transform: scaleX(var(--vh-dir-sx, 1)) translate3d(0, -1.0px, 0) rotate(-0.12deg);
+  }
+}
+
+@keyframes vhGameDieselHarmonic {
+  from {
+    transform: scaleX(var(--vh-dir-sx, 1)) translate3d(0, 0, 0);
+  }
+  to {
+    transform: scaleX(var(--vh-dir-sx, 1)) translate3d(0, -0.75px, 0);
+  }
+}
+
+.vh-wheel-blur {
+  animation-duration: var(--vh-wheel-dur, 0.22s);
+}
+
+/* 3 Luzes âmbar de topo da cabine Scania P420 + Luz de freio intensa + Poeira terra roxa */
+.vh-roof-leds {
+  position: absolute;
+  top: 23px;
+  width: 14px;
+  height: 5px;
+  border-radius: 999px;
+  background: radial-gradient(circle, #fef08a 0%, #f59e0b 55%, transparent 82%);
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.9);
+  z-index: 5;
+  pointer-events: none;
+}
+
+.vh-truck-actor.dir-ida .vh-roof-leds { left: 16px; }
+.vh-truck-actor.dir-volta .vh-roof-leds { right: 16px; }
+.vh-truck-actor:not(.movendo):not(.motor-ligado) .vh-roof-leds { display: none; }
+
+.vh-brakelight {
+  display: none;
+  position: absolute;
+  bottom: 16px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 0%, #ef4444 42%, rgba(239, 68, 68, 0) 76%);
+  box-shadow: 0 0 14px rgba(239, 68, 68, 0.95);
+  z-index: 5;
+  pointer-events: none;
+}
+
+.vh-truck-actor.parada-curta .vh-brakelight {
+  display: block;
+}
+
+.vh-truck-actor.dir-ida .vh-brakelight { right: -5px; }
+.vh-truck-actor.dir-volta .vh-brakelight { left: -5px; }
+
+.vh-dust {
+  background: radial-gradient(circle, rgba(194, 112, 62, 0.52) 0%, rgba(154, 78, 36, 0.22) 55%, transparent 76%);
+}
+
+.vh-dust.d3 {
+  width: 34px;
+  height: 15px;
+  bottom: 6px;
+  animation-delay: 0.42s;
+}
+
+.vh-truck-actor.dir-ida .vh-dust.d3 { right: 56px; }
+.vh-truck-actor.dir-volta .vh-dust.d3 { left: 56px; }
+
+/* Anel de Foco de Câmera 3D sob o veículo selecionado no Cockpit */
+.vh-target-ring {
+  display: none;
+  position: absolute;
+  bottom: -1px;
+  left: 4%;
+  right: 4%;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid rgba(56, 189, 248, 0.92);
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.65), inset 0 0 10px rgba(16, 185, 129, 0.45);
+  z-index: 2;
+  pointer-events: none;
+  animation: vhTargetRingPulse 1.4s ease-in-out infinite alternate;
+}
+
+.vh-truck-actor.foco-cockpit .vh-target-ring {
+  display: block;
+}
+
+.vh-truck-actor.foco-cockpit .vh-hud-bubble,
+.vh-usina-truck-card.foco-cockpit,
+.vh-t8-pill.foco-cockpit {
+  border-color: #38bdf8 !important;
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.42), 0 8px 20px rgba(0, 0, 0, 0.65);
+}
+
+@keyframes vhTargetRingPulse {
+  from { opacity: 0.62; transform: scale(0.97); }
+  to { opacity: 1; transform: scale(1.03); }
+}
+
+/* Linha de Powertrain (Marcha Opticruise + m³) no HUD Flutuante */
+.vh-hud-powertrain-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 2px 0 3px;
+}
+
+.vh-hud-gear {
+  display: inline-block;
+  width: 100%;
+  padding: 1.5px 6px;
+  border-radius: 5px;
+  background: rgba(14, 116, 144, 0.28);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #bae6fd;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* Jatos de Injeção Localizada de Vinhaça no Solo (TMA CVX-22500 + New Holland T8) */
+.vh-tma-injectors-fx {
+  position: absolute;
+  right: 7%;
+  bottom: 4px;
+  width: 78px;
+  height: 28px;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.vh-inj-jet {
+  stroke-dasharray: 5 5;
+  animation: vhSoilInject 0.38s linear infinite;
+}
+
+.vh-inj-jet.j2 { animation-delay: 0.13s; }
+.vh-inj-jet.j3 { animation-delay: 0.26s; }
+
+@keyframes vhSoilInject {
+  from { stroke-dashoffset: 20; opacity: 0.95; }
+  to { stroke-dashoffset: 0; opacity: 0.55; }
+}
+
+.vh-standby-tractor {
+  position: relative;
+}
+
+.vh-beacon-glow.standby {
+  top: 16%;
+  right: 54%;
+  bottom: auto;
+}
+
+.vh-t8-rpm {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  color: #6ee7b7;
+  font-size: 10px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 4. Cockpit de Telemetria Avançada 3D (Instrumentos SVG + Gêmeo Tanques de Fibra + Vetor GPS) */
+.vh-cockpit-panel {
+  border-radius: 18px;
+  padding: 12px 14px;
+  background:
+    radial-gradient(45% 75% at 12% 15%, rgba(56, 189, 248, 0.14) 0%, transparent 70%),
+    radial-gradient(45% 75% at 88% 85%, rgba(245, 158, 11, 0.12) 0%, transparent 70%),
+    linear-gradient(180deg, #091322 0%, #0d1829 60%, #08101c 100%);
+  border: 1.5px solid rgba(56, 189, 248, 0.42);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 18px 38px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vh-cockpit-panel.hide {
+  display: none !important;
+}
+
+.vh-cockpit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.vh-cockpit-id {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.vh-cockpit-thumb {
+  width: 112px;
+  height: 46px;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.85));
+  flex: none;
+}
+
+.vh-cockpit-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vh-cockpit-title-row strong {
+  font-size: 14px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.vh-cockpit-live-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  background: rgba(16, 185, 129, 0.22);
+  border: 1px solid rgba(52, 211, 153, 0.58);
+  color: #6ee7b7;
+}
+
+.vh-cockpit-sub {
+  font-size: 11.5px;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+
+.vh-cockpit-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vh-cockpit-actions .vh-driver-pill {
+  width: auto;
+}
+
+.vh-btn-map-focus {
+  padding: 5px 10px;
+  font-size: 11px;
+  background: rgba(14, 116, 144, 0.34);
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #e0f2fe;
+}
+
+.vh-cockpit-grid {
+  display: grid;
+  grid-template-columns: minmax(175px, 1fr) minmax(175px, 1fr) minmax(240px, 1.35fr) minmax(240px, 1.35fr);
+  gap: 10px;
+  align-items: stretch;
+}
+
+.vh-gauge-card,
+.vh-tank-twin-card,
+.vh-gps-vector-card {
+  border-radius: 13px;
+  padding: 9px 11px;
+  background: rgba(13, 23, 38, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.vh-gauge-card.alerta {
+  border-color: rgba(248, 113, 113, 0.85);
+  background: linear-gradient(180deg, rgba(69, 10, 18, 0.85), rgba(15, 23, 42, 0.95));
+}
+
+.vh-gauge-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #94a3b8;
+}
+
+.vh-gauge-head b {
+  color: #7dd3fc;
+  font-variant-numeric: tabular-nums;
+}
+
+.vh-gauge-svg-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vh-gauge-svg {
+  width: 114px;
+  height: 68px;
+  flex: none;
+}
+
+.vh-gauge-readout {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
+  min-width: 0;
+}
+
+.vh-gauge-readout strong {
+  font-size: 24px;
+  font-weight: 900;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: #f8fafc;
+}
+
+.vh-gauge-readout small {
+  font-size: 10px;
+  font-weight: 600;
+  color: #94a3b8;
+  margin-top: 3px;
+}
+
+/* Gêmeo Digital dos 2 Tanques de Fibra Âmbar (2 × 30 m³) */
+.vh-fibertanks-wrap {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  align-items: end;
+}
+
+.vh-fibertanks-wrap.single {
+  grid-template-columns: 1fr;
+}
+
+.vh-fibertank {
+  position: relative;
+  height: 44px;
+  border-radius: 16px;
+  background:
+    linear-gradient(180deg, rgba(180, 128, 62, 0.24) 0%, rgba(92, 62, 24, 0.34) 100%);
+  border: 1.5px solid rgba(245, 158, 11, 0.55);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.55);
+}
+
+.vh-fibertank.tma {
+  border-color: rgba(249, 115, 22, 0.72);
+  background: rgba(51, 65, 85, 0.58);
+}
+
+.vh-fibertank-liquid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: linear-gradient(180deg, rgba(251, 191, 36, 0.88) 0%, rgba(180, 83, 9, 0.94) 100%);
+  transition: height 0.55s ease;
+}
+
+.vh-liquid-wave {
+  position: absolute;
+  top: -3px;
+  left: -20%;
+  right: -20%;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(254, 243, 199, 0.58);
+  animation: vhWaveSlosh 1.8s ease-in-out infinite alternate;
+}
+
+.vh-liquid-wave.w2 {
+  animation-delay: 0.6s;
+}
+
+@keyframes vhWaveSlosh {
+  from { transform: translateX(-8px) scaleY(0.85); }
+  to { transform: translateX(8px) scaleY(1.2); }
+}
+
+.vh-fibertank-lbl {
+  position: relative;
+  z-index: 2;
+  font-size: 10.5px;
+  font-weight: 900;
+  color: #ffffff;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+  font-variant-numeric: tabular-nums;
+}
+
+.vh-tank-submeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+
+.vh-tank-submeta b {
+  color: #fde68a;
+}
+
+/* Rosa dos Ventos GPS 360° & Vetor de Rota */
+.vh-gps-body {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.vh-compass-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.vh-compass-svg {
+  width: 52px;
+  height: 52px;
+}
+
+.vh-compass-box span {
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #6ee7b7;
+  font-variant-numeric: tabular-nums;
+}
+
+.vh-gps-kv {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.vh-gps-kv > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+}
+
+.vh-gps-kv span {
+  color: #94a3b8;
+}
+
+.vh-gps-kv b {
+  color: #e2e8f0;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Barra de 6 Splits Cronometrados do Ciclo no Cockpit */
+.vh-cockpit-splits {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.vh-split-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+.vh-split-pill b {
+  color: #e2e8f0;
+  font-variant-numeric: tabular-nums;
+}
+
+.vh-split-pill.on {
+  background: rgba(6, 78, 59, 0.55);
+  border-color: rgba(52, 211, 153, 0.72);
+  color: #d1fae5;
+}
+
+.vh-split-pill.on b {
+  color: #6ee7b7;
+}
+
+/* Responsividade da Telemetria Avançada & Cockpit */
+@media (max-width: 1180px) {
+  .vh-adv-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .vh-cockpit-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .vh-cockpit-splits {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .vh-adv-metrics,
+  .vh-cockpit-grid {
+    grid-template-columns: 1fr;
+  }
+  .vh-cockpit-splits {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .vh-cockpit-thumb {
+    width: 86px;
+    height: 38px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vh-truck-actor.movendo .vh-truck-img-raw,
+  .vh-truck-actor.motor-ligado .vh-truck-img-raw,
+  .vh-road-studs,
+  .vh-liquid-wave,
+  .vh-inj-jet,
+  .vh-target-ring {
+    animation: none !important;
+  }
+}
+

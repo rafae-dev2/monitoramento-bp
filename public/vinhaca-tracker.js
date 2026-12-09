@@ -933,7 +933,10 @@
       alertaManutencaoForaUsina: !!(emManutencao && !emOficinaExterna && !emUsina),
       offline: offline,
       atrasoSeg: atrasoSeg,
-      velocidade: offline ? 0 : Math.round(Number(t.velocidade || t.vlVelocidade || 0) || 0)
+      velocidade: offline ? 0 : Math.round(Number(t.velocidade || t.vlVelocidade || 0) || 0),
+      rpm: offline ? 0 : Math.max(0, Math.round(Number(t.rpm || t.vlParametro4 || 0) || 0)),
+      motor: offline ? false : (t.motor === false ? false : (t.motor === true ? true : null)),
+      pos: coordsDoEquipamento(t)
     };
   }
 
@@ -1786,9 +1789,9 @@
     ];
 
     var tratoresSim = [
-      { id: 'TR-32268', numero: '32268', nome: 'Trator 32268', operador: 'João Batista', tipo: 'TRATOR DE PNEU', grupoEquipamento: 'APLICAÇÃO DE VINHAÇA', cdFazenda: '177', descFazenda: 'Fazenda Boa Esperança', operacao: 'Aplicação Vinhaça Localizada', lat: -21.548, lon: -51.098, atraso: 5 },
-      { id: 'TR-32270', numero: '32270', nome: 'Trator 32270', operador: 'Edson Pereira', tipo: 'TRATOR DE PNEU', grupoEquipamento: 'APLICAÇÃO DE VINHAÇA', cdFazenda: '42', descFazenda: 'Fazenda Santa Luzia', operacao: '902 - Chuva - HR', lat: -21.525, lon: -51.078, atraso: 1200 },
-      { id: 'TR-32271', numero: '32271', nome: 'Trator 32271', operador: 'Paulo Sérgio', tipo: 'TRATOR DE PNEU', grupoEquipamento: 'APLICAÇÃO DE VINHAÇA', cdFazenda: '38', descFazenda: 'Fazenda São João', operacao: 'Aplicação Vinhaça Localizada', lat: -21.565, lon: -51.115, atraso: 5 }
+      { id: 'TR-32268', numero: '32268', nome: 'Trator 32268', operador: 'João Batista', tipo: 'TRATOR DE PNEU', grupoEquipamento: 'APLICAÇÃO DE VINHAÇA', cdFazenda: '177', descFazenda: 'Fazenda Boa Esperança', operacao: 'Aplicação Vinhaça Localizada', velocidade: 7, rpm: 1780, motor: true, lat: -21.548, lon: -51.098, atraso: 5 },
+      { id: 'TR-32270', numero: '32270', nome: 'Trator 32270', operador: 'Edson Pereira', tipo: 'TRATOR DE PNEU', grupoEquipamento: 'APLICAÇÃO DE VINHAÇA', cdFazenda: '42', descFazenda: 'Fazenda Santa Luzia', operacao: '902 - Chuva - HR', velocidade: 0, rpm: 0, motor: false, lat: -21.525, lon: -51.078, atraso: 1200 },
+      { id: 'TR-32271', numero: '32271', nome: 'Trator 32271', operador: 'Paulo Sérgio', tipo: 'TRATOR DE PNEU', grupoEquipamento: 'APLICAÇÃO DE VINHAÇA', cdFazenda: '38', descFazenda: 'Fazenda São João', operacao: 'Aplicação Vinhaça Localizada', velocidade: 8, rpm: 1840, motor: true, lat: -21.565, lon: -51.115, atraso: 5 }
     ];
 
     function montarSnapshot(c, et, fracOverride) {
@@ -1850,6 +1853,21 @@
         descFaz = c.descFazenda;
       }
 
+      var velSim = Number(et.vel) || 0;
+      var motorSim = et.motor !== false && (Number(et.atraso) || 5) < LIMITE_OFFLINE_SEG;
+      var rpmSim = 0;
+      if (motorSim) {
+        if (velSim >= 5) {
+          rpmSim = Math.round((et.fase === 'ida_carregado' ? 1180 : 1090) + velSim * 10.5);
+        } else if (et.fase === 'descarregando') {
+          rpmSim = 1190; // Tomada de força (PTO) recalque de vinhaça
+        } else if (et.fase === 'carregando') {
+          rpmSim = 720;
+        } else {
+          rpmSim = 650;
+        }
+      }
+
       return {
         id: 'SIM-' + c.numero,
         numero: c.numero,
@@ -1858,8 +1876,9 @@
         grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
         operador: c.operador,
         operacao: et.op,
-        velocidade: et.vel,
-        motor: et.motor !== false,
+        velocidade: velSim,
+        rpm: rpmSim,
+        motor: motorSim,
         atraso: Number(et.atraso) || 5,
         cdFazenda: cdFaz,
         descFazenda: descFaz,
