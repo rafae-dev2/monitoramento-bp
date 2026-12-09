@@ -3156,7 +3156,7 @@
   animation: vhDioramaBreathe 7s ease-in-out infinite;
 }
 
-/* Caminhão Scania 9 Eixos — suspensão realista em deslocamento + sombra de contato */
+/* Caminhão Scania 9 Eixos — suspensão realista em deslocamento + farol + poeira da estrada */
 .vh-truck-actor .vh-truck-img-raw {
   filter: drop-shadow(0 9px 11px rgba(0, 0, 0, 0.86)) contrast(1.04) saturate(1.05);
   transform-origin: center bottom;
@@ -3165,6 +3165,39 @@
 .vh-truck-actor.em-movimento .vh-truck-img-raw,
 .vh-truck-actor[data-mov='1'] .vh-truck-img-raw {
   animation: vhSuspensionDrive 0.62s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+@keyframes vhRoadDust {
+  0% { opacity: 0.48; transform: translate3d(0, 0, 0) scale(0.82); }
+  100% { opacity: 0; transform: translate3d(-26px, -7px, 0) scale(1.45); }
+}
+
+.vh-truck-actor.em-movimento .vh-truck-sprite-wrap::before,
+.vh-truck-actor[data-mov='1'] .vh-truck-sprite-wrap::before {
+  content: '';
+  position: absolute;
+  right: -28px;
+  bottom: 14px;
+  width: 34px;
+  height: 16px;
+  background: radial-gradient(ellipse at left center, rgba(254, 243, 199, 0.62), rgba(254, 243, 199, 0.14) 55%, transparent 80%);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.vh-truck-actor.em-movimento .vh-truck-sprite-wrap::after,
+.vh-truck-actor[data-mov='1'] .vh-truck-sprite-wrap::after {
+  content: '';
+  position: absolute;
+  left: -14px;
+  bottom: 4px;
+  width: 26px;
+  height: 12px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(180, 130, 82, 0.45), rgba(146, 102, 60, 0.16) 60%, transparent 85%);
+  pointer-events: none;
+  z-index: 1;
+  animation: vhRoadDust 0.85s ease-out infinite;
 }
 
 /* Transferência ativa na Roça: Scania + Trator Azul T8 engatado no TMA CVX-22500 */
