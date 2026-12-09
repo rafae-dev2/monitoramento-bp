@@ -322,6 +322,7 @@
     sentinelaSegundoPlano: true,
     manterTelaAtiva: true,
     alertaQuedaSgpa: true,
+    syncSalaAtivo: true,
     reescalarCriticos: true,
     reescalarCriticosMin: 5,
     iaAtiva: true,
@@ -2602,6 +2603,7 @@
       }
     }
     salvar(KEY_HIST, hist);
+    if (!dados || !dados.origemSync) publicarTratativaSyncSala(chave, novo);
     return novo;
   }
 
@@ -4016,6 +4018,7 @@
       salvarHistSuave();
     }
     if (!a.simulado) registrarNoServidor(alerta);
+    if (!a.simulado && !a.origemSync) publicarAlertaSyncSala(alerta);
     const vozLocalSemPontoConfirmado = alerta.fonte === 'app' &&
       alerta.regra === 'ociosoSemApontamento' &&
       alerta.e.operacaoConfirmada === true && policy.semApontamento(alerta.e);
@@ -5499,6 +5502,321 @@
   }
 
   /* ------------------------------------------------------------------ */
+  /* sincronização de sala COA/FLOW em tempo real (Supabase Free)       */
+  /* ------------------------------------------------------------------ */
+
+  const KEY_SYNC_DEVICE_ID = 'bperes.alertas.sync-device-id.v1';
+  const SYNC_SALA_VISIVEL_MS = 5000;
+  const SYNC_SALA_OCULTO_MS = 20000;
+  const SYNC_SALA_PAUSA_OCULTO_MS = 5 * 60_000;
+  const dispositivoSalaId = (() => {
+    try {
+      let id = localStorage.getItem(KEY_SYNC_DEVICE_ID);
+      if (!id) {
+        id = `pc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+        localStorage.setItem(KEY_SYNC_DEVICE_ID, id);
+      }
+      return id;
+    } catch {
+      return `pc-${Math.random().toString(36).slice(2, 10)}`;
+    }
+  })();
+
+  let syncSalaAtivoInterno = false;
+  let syncSalaCursor = 0;
+  let syncSalaTimer = null;
+  let syncSalaEnvioTimer = null;
+  let syncSalaEmVoo = false;
+  let syncSalaFalhas = 0;
+  let syncSalaOcultoDesde = 0;
+  let syncSalaVia = '';
+  let syncSalaCanalLocal = null;
+  const syncSalaFilaEnvio = [];
+  const syncSalaVistos = new Set();
+
+  function syncSalaHabilitado() {
+    return Boolean(ctx.proxy && ctx.audit && cfg.ativo && cfg.syncSalaAtivo !== false);
+  }
+
+  function lembrarSyncVisto(chave) {
+    if (!chave) return;
+    syncSalaVistos.add(chave);
+    if (syncSalaVistos.size > 400) {
+      const primeiro = syncSalaVistos.values().next().value;
+      if (primeiro) syncSalaVistos.delete(primeiro);
+    }
+  }
+
+  function enfileirarSyncSala(ev) {
+    if (!ev || !ev.chaveEvento || !syncSalaHabilitado()) return;
+    const item = Object.assign({ origem: dispositivoSalaId }, ev);
+    if (syncSalaCanalLocal) {
+      try { syncSalaCanalLocal.postMessage({ type: 'sync-sala-ev', evento: item }); } catch { /* ignore */ }
+    }
+    const idxExist = syncSalaFilaEnvio.findIndex((x) => x.chaveEvento === item.chaveEvento);
+    if (idxExist >= 0) syncSalaFilaEnvio[idxExist] = item;
+    else syncSalaFilaEnvio.push(item);
+    if (syncSalaFilaEnvio.length > 15) syncSalaFilaEnvio.splice(0, syncSalaFilaEnvio.length - 15);
+    if (!syncSalaEnvioTimer) {
+      syncSalaEnvioTimer = setTimeout(enviarLoteSyncSala, 350);
+    }
+  }
+
+  function publicarAlertaSyncSala(alerta) {
+    if (!alerta || !alerta.chave || alerta.fonte === 'teste') return;
+    if (!alerta.notificar && alerta.fonte !== 'portal') return;
+    const episodio = Math.floor((Number(alerta.inicio) || Number(alerta.ts) || agora()) / 60_000);
+    const e = alerta.e || {};
+    enfileirarSyncSala({
+      chaveEvento: `alerta|${alerta.chave}|${episodio}`,
+      tipo: 'alerta',
+      setor: alerta.setor || 'todos',
+      numero: String(alerta.numero || e.numero || e.id || '').slice(0, 24),
+      regra: String(alerta.regra || '').slice(0, 64),
+      payload: {
+        chave: alerta.chave,
+        regra: alerta.regra,
+        nomeAlarme: alerta.nomeAlarme || alerta.nome || '',
+        tipoAlarme: alerta.tipoAlarme || null,
+        servidor: alerta.fonte === 'portal',
+        inicio: alerta.inicio || alerta.ts,
+        valor: alerta.valor != null ? alerta.valor : null,
+        picoValor: alerta.picoValor != null ? alerta.picoValor : null,
+        limite: alerta.limite != null ? alerta.limite : null,
+        texto: String(alerta.texto || '').slice(0, 260),
+        detalhe: String(alerta.detalhe || '').slice(0, 220),
+        e: {
+          id: e.id || alerta.numero || '',
+          numero: e.numero || alerta.numero || '',
+          nome: String(e.nome || alerta.descricao || '').slice(0, 90),
+          tipo: String(e.tipo || alerta.tipo || '').slice(0, 60),
+          grupoEquipamento: String(e.grupoEquipamento || '').slice(0, 60),
+          frente: String(e.frente || '').slice(0, 60),
+          frenteInferida: String(e.frenteInferida || '').slice(0, 60),
+          operador: String(e.operador || alerta.operador || '').slice(0, 60),
+          operacao: String(e.operacao || '').slice(0, 80),
+          local: String(e.local || '').slice(0, 80),
+          motor: e.motor === false ? false : (e.motor === true ? true : null),
+          operacaoConfirmada: e.operacaoConfirmada === true,
+        },
+      },
+    });
+  }
+
+  function publicarAckSyncSala(chave, tsAck) {
+    if (!chave) return;
+    enfileirarSyncSala({
+      chaveEvento: `ack|${chave}`,
+      tipo: 'ack',
+      setor: 'todos',
+      payload: { chave, ts: Number(tsAck) || agora() },
+    });
+  }
+
+  function publicarTratativaSyncSala(chave, tr) {
+    if (!chave || !tr) return;
+    enfileirarSyncSala({
+      chaveEvento: `tratativa|${chave}`,
+      tipo: 'tratativa',
+      setor: 'todos',
+      payload: {
+        chave,
+        tag: String(tr.tag || '').slice(0, 60),
+        nota: String(tr.nota || '').slice(0, 180),
+        ts: Number(tr.ts) || agora(),
+        usuario: String(tr.usuario || '').slice(0, 60),
+      },
+    });
+  }
+
+  function publicarEncerradoSyncSala(chave) {
+    if (!chave) return;
+    enfileirarSyncSala({
+      chaveEvento: `encerrado|${chave}`,
+      tipo: 'encerrado',
+      setor: 'todos',
+      payload: { chave, ts: agora() },
+    });
+  }
+
+  async function enviarLoteSyncSala() {
+    if (syncSalaEnvioTimer) {
+      clearTimeout(syncSalaEnvioTimer);
+      syncSalaEnvioTimer = null;
+    }
+    if (!syncSalaFilaEnvio.length || !syncSalaHabilitado()) return;
+    const lote = syncSalaFilaEnvio.splice(0, 15);
+    try {
+      const headers = { 'content-type': 'application/json' };
+      if (typeof window !== 'undefined' && window.__APP_KEY) headers['x-app-key'] = String(window.__APP_KEY);
+      const r = await fetch('/.netlify/functions/session?acao=sync_sala', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ eventos: lote }),
+      });
+      if (r.ok) {
+        const j = await r.json().catch(() => null);
+        if (j && Number(j.seq) > syncSalaCursor) syncSalaCursor = Number(j.seq);
+        if (j && j.via) syncSalaVia = j.via;
+        syncSalaFalhas = 0;
+      }
+    } catch {
+      // falha transitória: não trava monitoramento local
+    }
+  }
+
+  function aplicarEventoSyncSala(ev) {
+    if (!ev || !ev.tipo || !ev.payload) return;
+    if (ev.origem && ev.origem === dispositivoSalaId) return;
+    const chaveVisto = `${ev.chaveEvento || ''}:${ev.seq || ''}`;
+    if (ev.seq && syncSalaVistos.has(chaveVisto)) return;
+    lembrarSyncVisto(chaveVisto);
+
+    const p = ev.payload;
+    if (ev.tipo === 'ack' && p.chave) {
+      const tsAck = Number(p.ts) || agora();
+      if (!acks[p.chave] || tsAck > acks[p.chave]) {
+        acks[p.chave] = tsAck;
+        salvar(KEY_ACK, acks);
+        solicitarRenderPosEmissao();
+      }
+      return;
+    }
+
+    if (ev.tipo === 'tratativa' && p.chave) {
+      const atualTr = tratativas[p.chave];
+      if (!atualTr || Number(p.ts || 0) > Number(atualTr.ts || 0)) {
+        registrarTratativa(p.chave, { tag: p.tag, nota: p.nota, origemSync: true });
+        solicitarRenderPosEmissao();
+      }
+      return;
+    }
+
+    if (ev.tipo === 'encerrado' && p.chave) {
+      if (ativos.has(p.chave)) {
+        const prev = ativos.get(p.chave);
+        ativos.delete(p.chave);
+        if (prev) registrarEncerradoRecente(prev, agora());
+        solicitarRenderPosEmissao();
+      }
+      return;
+    }
+
+    if (ev.tipo === 'alerta' && p.chave && p.e) {
+      if (p.regra === 'manutencaoPreditiva' && cfg.manutencaoPreditivaAtiva !== true) return;
+      if (ativos.has(p.chave)) return;
+      if (acks[p.chave] && agora() - acks[p.chave] < 2 * 3600_000) return;
+      if (!policy.noEscopo(cfg, p.e, ctx.selecao)) return;
+      if (cfg.setorMonitorado && cfg.setorMonitorado !== 'todos') {
+        const stLocal = policy.setorControle({ regra: p.regra, nomeAlarme: p.nomeAlarme, tipoAlarme: p.tipoAlarme }, p.e);
+        if (stLocal !== 'GERAL' && stLocal !== cfg.setorMonitorado) return;
+      }
+      emitir({
+        chave: p.chave,
+        regra: p.regra,
+        nomeAlarme: p.nomeAlarme,
+        tipoAlarme: p.tipoAlarme,
+        servidor: Boolean(p.servidor),
+        e: p.e,
+        valor: p.valor,
+        picoValor: p.picoValor,
+        limite: p.limite,
+        texto: p.texto,
+        detalhe: p.detalhe ? `${p.detalhe} · Sync Sala` : 'Sync Sala COA/FLOW',
+        inicio: p.inicio || agora(),
+        origemSync: true,
+      });
+    }
+  }
+
+  function agendarProximoSyncSala() {
+    if (syncSalaTimer) {
+      clearTimeout(syncSalaTimer);
+      syncSalaTimer = null;
+    }
+    if (!syncSalaAtivoInterno || !syncSalaHabilitado()) return;
+    const oculto = typeof document !== 'undefined' && document.hidden;
+    if (oculto) {
+      if (!syncSalaOcultoDesde) syncSalaOcultoDesde = agora();
+      if (agora() - syncSalaOcultoDesde > SYNC_SALA_PAUSA_OCULTO_MS) return; // pausa até voltar à aba (protege cota Free)
+    } else {
+      syncSalaOcultoDesde = 0;
+    }
+    const baseMs = oculto ? SYNC_SALA_OCULTO_MS : SYNC_SALA_VISIVEL_MS;
+    const backoffMs = syncSalaFalhas > 0 ? Math.min(300_000, 30_000 * Math.pow(2, syncSalaFalhas - 1)) : baseMs;
+    syncSalaTimer = setTimeout(puxarSyncSala, Math.max(baseMs, backoffMs));
+  }
+
+  async function puxarSyncSala() {
+    if (syncSalaEmVoo || !syncSalaAtivoInterno || !syncSalaHabilitado()) return;
+    syncSalaEmVoo = true;
+    try {
+      const r = await fetch(`/.netlify/functions/session?acao=sync_sala&since=${encodeURIComponent(String(syncSalaCursor))}&limit=25`, {
+        method: 'GET',
+        headers: { accept: 'application/json' },
+      });
+      if (!r.ok) {
+        syncSalaFalhas = Math.min(4, syncSalaFalhas + 1);
+      } else {
+        const j = await r.json().catch(() => null);
+        if (j && j.ok) {
+          syncSalaFalhas = 0;
+          syncSalaVia = j.via || syncSalaVia;
+          const primeiroContato = syncSalaCursor === 0;
+          if (Number(j.seq) > syncSalaCursor) syncSalaCursor = Number(j.seq);
+          const lista = Array.isArray(j.eventos) ? j.eventos : [];
+          for (const ev of lista) {
+            if (primeiroContato && ev.tipo === 'alerta') {
+              // No primeiro catch-up só dispara alertas bem recentes (< 2 min) para não dar rajada de voz antiga
+              const tsEv = ev.atualizadoEm ? Date.parse(ev.atualizadoEm) : 0;
+              if (tsEv > 0 && agora() - tsEv > 120_000) continue;
+            }
+            aplicarEventoSyncSala(ev);
+          }
+        }
+      }
+    } catch {
+      syncSalaFalhas = Math.min(4, syncSalaFalhas + 1);
+    } finally {
+      syncSalaEmVoo = false;
+      agendarProximoSyncSala();
+    }
+  }
+
+  function iniciarSyncSala() {
+    if (!syncSalaHabilitado()) return;
+    if (!syncSalaCanalLocal && typeof BroadcastChannel === 'function') {
+      try {
+        syncSalaCanalLocal = new BroadcastChannel('bperes-sala-sync');
+        syncSalaCanalLocal.onmessage = (ev) => {
+          if (ev && ev.data && ev.data.type === 'sync-sala-ev' && ev.data.evento) {
+            aplicarEventoSyncSala(ev.data.evento);
+          }
+        };
+      } catch { syncSalaCanalLocal = null; }
+    }
+    if (syncSalaAtivoInterno) return;
+    syncSalaAtivoInterno = true;
+    syncSalaFalhas = 0;
+    puxarSyncSala();
+  }
+
+  function pararSyncSala() {
+    syncSalaAtivoInterno = false;
+    if (syncSalaTimer) { clearTimeout(syncSalaTimer); syncSalaTimer = null; }
+    if (syncSalaEnvioTimer) { clearTimeout(syncSalaEnvioTimer); syncSalaEnvioTimer = null; }
+  }
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && syncSalaAtivoInterno && syncSalaHabilitado()) {
+        syncSalaOcultoDesde = 0;
+        puxarSyncSala();
+      }
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
   /* interface                                                          */
   /* ------------------------------------------------------------------ */
 
@@ -6030,6 +6348,7 @@
         <label class="chk"><input id="cfg-liga" type="checkbox"><span>Central de alertas ligada</span></label>
         <label class="chk"><input id="cfg-serv" type="checkbox"><span>Receber alarmes oficiais SGPA (stream e consulta)</span></label>
         <label class="chk"><input id="cfg-stream" type="checkbox"><span>Conexão ao vivo (stream de eventos do mapa)</span></label>
+        <label class="chk"><input id="cfg-sync-sala" type="checkbox"><span>Sincronizar sala COA/FLOW via Supabase (todos os PCs recebem o mesmo alarme em tempo real)</span></label>
         <label class="chk"><input id="cfg-local" type="checkbox"><span>Cálculo complementar: RPM e motor ocioso</span></label>
         <label class="chk"><input id="cfg-popup" type="checkbox"><span>Pop-up flutuante na lateral</span></label>
         <label class="chk"><input id="cfg-som" type="checkbox"><span>Som de aviso</span></label>
@@ -9697,6 +10016,7 @@
       'cfg-local': cfg.calcularLocal,
       'cfg-serv': cfg.espelharServidor,
       'cfg-stream': cfg.usarStream,
+      'cfg-sync-sala': cfg.syncSalaAtivo !== false,
       'cfg-mapa': cfg.seguirSelecaoMapa,
       'cfg-popup': cfg.popup,
       'cfg-som': cfg.som,
@@ -9764,6 +10084,7 @@
       calcularLocal: $('cfg-local').checked,
       espelharServidor: $('cfg-serv').checked,
       usarStream: $('cfg-stream').checked,
+      syncSalaAtivo: $('cfg-sync-sala') ? $('cfg-sync-sala').checked : cfg.syncSalaAtivo !== false,
       seguirSelecaoMapa: $('cfg-mapa').checked,
       popup: $('cfg-popup').checked,
       som: $('cfg-som').checked,
@@ -10099,6 +10420,7 @@
     inicializarPush();
     carregarCatalogo().catch(() => {});
     abrirStream();
+    iniciarSyncSala();
     cicloImediato();
     // ao entrar: espera a primeira leitura (stream + ciclo) e fala os alertas ativos
     agendarResumoAbertura(7000);
@@ -10120,6 +10442,7 @@
     clearTimeout(timer);
     timer = null;
     fecharStream();
+    pararSyncSala();
     encerrarRelogioIsolado();
     estado.ligado = false;
     renderCabecalho();

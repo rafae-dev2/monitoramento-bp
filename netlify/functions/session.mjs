@@ -739,6 +739,196 @@ async function operarPresetNuvem(subacao, corpo) {
 }
 
 /* ------------------------------------------------------------------ */
+/* sincronização de sala COA/FLOW em tempo real (orçamento Free)      */
+/* ------------------------------------------------------------------ */
+
+const SYNC_CACHE_TTL_MS = 3000; // colapsa leituras simultâneas de todos os PCs da sala em 1 RPC/3s (< 15 MB/mês no Supabase Free)
+const SYNC_RPC_RETRY_COOLDOWN_MS = 300_000; // se migração SQL ainda não aplicada, evita repetir RPC por 5 min
+const SYNC_MEMORIA_MAX = 120;
+const syncSalaMemoria = [];
+let syncSalaSeqMem = 0;
+let syncCacheListar = { ts: 0, seq: 0, eventos: [], via: 'memoria_borda', migracaoPendente: false };
+let syncRpcIndisponivelAte = 0;
+
+function sanitizarEventoSyncSala(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const chaveEvento = String(raw.chaveEvento || '').trim().slice(0, 160);
+  const tipo = String(raw.tipo || '').trim().toLowerCase();
+  if (chaveEvento.length < 3 || !['alerta', 'encerrado', 'ack', 'tratativa'].includes(tipo)) return null;
+  const origem = String(raw.origem || '').trim().slice(0, 64);
+  const setorBruto = String(raw.setor || 'todos').toUpperCase();
+  const setor = setorBruto === 'COA' || setorBruto === 'FLOW' ? setorBruto : 'todos';
+  const numero = raw.numero != null ? String(raw.numero).trim().slice(0, 24) : null;
+  const regra = raw.regra != null ? String(raw.regra).trim().slice(0, 64) : null;
+  const payloadBruto = raw.payload && typeof raw.payload === 'object' && !Array.isArray(raw.payload) ? raw.payload : {};
+  const payload = {};
+  for (const [k, v] of Object.entries(payloadBruto)) {
+    if (/token|senha|password|apikey|geminikey/i.test(k)) continue;
+    payload[k] = v;
+  }
+  let serial = '';
+  try {
+    serial = JSON.stringify(payload);
+  } catch {
+    return null;
+  }
+  if (serial.length > 2048) return null;
+  return { chaveEvento, tipo, origem, setor, numero, regra, payload };
+}
+
+function gravarSyncSalaMemoria(lista) {
+  const agoraIso = new Date().toISOString();
+  let gravados = 0;
+  for (const ev of lista) {
+    const idx = syncSalaMemoria.findIndex((x) => x.chaveEvento === ev.chaveEvento);
+    const prev = idx >= 0 ? syncSalaMemoria[idx] : null;
+    const mudou = !prev || prev.tipo !== ev.tipo || JSON.stringify(prev.payload) !== JSON.stringify(ev.payload);
+    const seq = mudou ? ++syncSalaSeqMem : prev.seq;
+    const reg = Object.assign({}, ev, { seq, atualizadoEm: agoraIso });
+    if (idx >= 0) syncSalaMemoria[idx] = reg;
+    else syncSalaMemoria.push(reg);
+    gravados += 1;
+  }
+  syncSalaMemoria.sort((a, b) => a.seq - b.seq);
+  if (syncSalaMemoria.length > SYNC_MEMORIA_MAX) {
+    syncSalaMemoria.splice(0, syncSalaMemoria.length - SYNC_MEMORIA_MAX);
+  }
+  return { gravados, seq: syncSalaSeqMem };
+}
+
+async function chamarRpcSyncSalaSupabase(action, data) {
+  const base = String(process.env.SUPABASE_URL || '').replace(/\/+$/, '');
+  const key = String(process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_KEY || '').trim();
+  if (!base || !key) return { disponivel: false, motivo: 'sem_credenciais_supabase' };
+  if (Date.now() < syncRpcIndisponivelAte) {
+    return { disponivel: false, migracaoPendente: true, motivo: 'cooldown_migracao' };
+  }
+
+  const headers = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+    apikey: key,
+  };
+  if (!key.startsWith('sb_publishable_')) headers.Authorization = `Bearer ${key}`;
+
+  try {
+    const res = await fetch(`${base}/rest/v1/rpc/pwa_sync_rpc`, {
+      method: 'POST',
+      headers,
+      signal: sinalTimeout(SUPABASE_TIMEOUT_MS),
+      body: JSON.stringify({ p_action: action, p_data: data }),
+    });
+    if (res.ok) {
+      const json = await res.json().catch(() => null);
+      if (json && json.ok) return { disponivel: true, via: 'supabase_rpc', dados: json };
+    }
+    if (res.status === 404) {
+      syncRpcIndisponivelAte = Date.now() + SYNC_RPC_RETRY_COOLDOWN_MS;
+      return { disponivel: false, migracaoPendente: true, motivo: 'rpc_nao_instalada' };
+    }
+    if (res.status === 429) {
+      syncRpcIndisponivelAte = Date.now() + 60_000;
+      return { disponivel: false, motivo: 'supabase_rate_limit' };
+    }
+    return { disponivel: false, motivo: `supabase_http_${res.status}` };
+  } catch (e) {
+    return { disponivel: false, motivo: e.message || 'erro_rede_supabase' };
+  }
+}
+
+async function operarSyncSala(metodo, params, corpo) {
+  if (metodo === 'POST') {
+    const brutos = Array.isArray(corpo && corpo.eventos) ? corpo.eventos.slice(0, 15) : [];
+    const limpos = brutos.map(sanitizarEventoSyncSala).filter(Boolean);
+    if (!limpos.length) {
+      return { status: 400, body: { ok: false, erro: 'Nenhum evento válido para sincronização.' } };
+    }
+    const mem = gravarSyncSalaMemoria(limpos);
+    const db = await chamarRpcSyncSalaSupabase('publicar', { eventos: limpos });
+    syncCacheListar.ts = 0; // invalida cache de leitura para propagação imediata na sala
+    if (db.disponivel && db.dados) {
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          via: db.via,
+          gravados: db.dados.gravados || limpos.length,
+          seq: Number(db.dados.seq) || mem.seq,
+        },
+      };
+    }
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        via: 'memoria_borda',
+        migracaoPendente: Boolean(db.migracaoPendente),
+        gravados: mem.gravados,
+        seq: mem.seq,
+      },
+    };
+  }
+
+  // GET: leitura incremental com cache compartilhado de 3 s
+  const sinceSeq = Math.max(0, Number.parseInt(params.get('since') || '0', 10) || 0);
+  const limit = Math.min(40, Math.max(1, Number.parseInt(params.get('limit') || '25', 10) || 25));
+  const agoraMs = Date.now();
+
+  if (syncCacheListar.ts > 0 && agoraMs - syncCacheListar.ts < SYNC_CACHE_TTL_MS) {
+    const filtrados = sinceSeq === 0
+      ? syncCacheListar.eventos.slice(-Math.min(limit, 20))
+      : syncCacheListar.eventos.filter((e) => Number(e.seq) > sinceSeq).slice(0, limit);
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        via: syncCacheListar.via,
+        cached: true,
+        migracaoPendente: syncCacheListar.migracaoPendente,
+        seq: syncCacheListar.seq,
+        eventos: filtrados,
+      },
+    };
+  }
+
+  // Busca janela enxuta no Supabase (apenas novos a partir do menor cursor seguro ou últimos 10 min)
+  const db = await chamarRpcSyncSalaSupabase('listar', { sinceSeq: 0, limit: 40 });
+  if (db.disponivel && db.dados) {
+    const listaDb = Array.isArray(db.dados.eventos) ? db.dados.eventos : [];
+    const maxSeq = Number(db.dados.seq) || 0;
+    syncCacheListar = { ts: agoraMs, seq: maxSeq, eventos: listaDb, via: db.via, migracaoPendente: false };
+    const filtrados = sinceSeq === 0
+      ? listaDb.slice(-Math.min(limit, 20))
+      : listaDb.filter((e) => Number(e.seq) > sinceSeq).slice(0, limit);
+    return {
+      status: 200,
+      body: { ok: true, via: db.via, cached: false, seq: maxSeq, eventos: filtrados },
+    };
+  }
+
+  const filtradosMem = sinceSeq === 0
+    ? syncSalaMemoria.slice(-Math.min(limit, 20))
+    : syncSalaMemoria.filter((e) => Number(e.seq) > sinceSeq).slice(0, limit);
+  syncCacheListar = {
+    ts: agoraMs,
+    seq: syncSalaSeqMem,
+    eventos: syncSalaMemoria.slice(-40),
+    via: 'memoria_borda',
+    migracaoPendente: Boolean(db.migracaoPendente),
+  };
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      via: 'memoria_borda',
+      migracaoPendente: Boolean(db.migracaoPendente),
+      seq: syncSalaSeqMem,
+      eventos: filtradosMem,
+    },
+  };
+}
+
+/* ------------------------------------------------------------------ */
 /* handler                                                            */
 /* ------------------------------------------------------------------ */
 
@@ -881,6 +1071,26 @@ export default async function handler(req, ctx) {
       const corpo = lido.corpo;
       const resOp = await operarPresetNuvem(String(corpo.subacao || corpo.operacao || 'salvar').toLowerCase(), corpo);
       return new Response(JSON.stringify(resOp.body), { status: resOp.status, headers: JSON_HEADERS });
+    }
+    return new Response(JSON.stringify({ ok: false, erro: 'método não permitido' }), { status: 405, headers: JSON_HEADERS });
+  }
+
+  // GET / POST ?acao=sync_sala → sincronização em tempo real COA/FLOW entre todos os PCs/TVs da sala (orçamento Supabase Free)
+  if (acao === 'sync_sala') {
+    if (req.method === 'GET') {
+      const resSync = await operarSyncSala('GET', url.searchParams, null);
+      return new Response(JSON.stringify(resSync.body), { status: resSync.status, headers: JSON_HEADERS });
+    }
+    if (req.method === 'POST') {
+      const lido = await lerJsonLimitado(req, 40_000);
+      if (!lido.ok) {
+        return new Response(JSON.stringify({ ok: false, erro: lido.status === 413 ? 'lote de sincronização muito grande' : lido.erro }), {
+          status: lido.status,
+          headers: JSON_HEADERS,
+        });
+      }
+      const resSync = await operarSyncSala('POST', url.searchParams, lido.corpo);
+      return new Response(JSON.stringify(resSync.body), { status: resSync.status, headers: JSON_HEADERS });
     }
     return new Response(JSON.stringify({ ok: false, erro: 'método não permitido' }), { status: 405, headers: JSON_HEADERS });
   }

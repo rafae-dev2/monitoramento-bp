@@ -361,7 +361,49 @@ if (mode === 'fresh-inflight') {
     body: JSON.stringify({ texto: 'x'.repeat(20_000) }),
   }), {});
   assert.equal(bigRes.status, 413, 'payload acima de 16KB em ia_voz deve ser rejeitado com HTTP 413');
-  console.log('OK: ia_locucao_alerta (raciocínio Gemini + WAV 24kHz), preset_nuvem (Supabase RPC sanitizado) e hardening HTTP 413/headers validados.');
+
+  // Sincronização de sala COA/FLOW em tempo real (orçamento Supabase Free: sanitização + cache 3s + delta cursor)
+  const syncPost = await handler(request('?acao=sync_sala', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': 'pc-sala-1' },
+    body: JSON.stringify({
+      eventos: [{
+        chaveEvento: 'alerta|4608|velocidade|100',
+        tipo: 'alerta',
+        origem: 'pc-1',
+        setor: 'FLOW',
+        numero: '4608',
+        regra: 'velocidade',
+        payload: { chave: '4608|velocidade', texto: '48 km/h', token: 'nunca-vazar' },
+      }],
+    }),
+  }), {});
+  const syncPostBody = await syncPost.json();
+  assert.equal(syncPost.status, 200);
+  assert.equal(syncPostBody.ok, true);
+  assert.equal(syncPostBody.gravados, 1);
+
+  const syncGet1 = await handler(request('?acao=sync_sala&since=0', {
+    method: 'GET',
+    headers: { 'x-forwarded-for': 'pc-sala-2' },
+  }), {});
+  const syncGet1Body = await syncGet1.json();
+  assert.equal(syncGet1.status, 200);
+  assert.equal(syncGet1Body.ok, true);
+  assert.equal(syncGet1Body.eventos.length, 1);
+  assert.equal(syncGet1Body.eventos[0].payload.token, undefined, 'sync_sala deve remover campos sensíveis do payload');
+
+  // Segunda leitura imediata (outro PC da sala dentro de 3s) usa cache compartilhado sem nova ida ao banco
+  const syncGet2 = await handler(request(`?acao=sync_sala&since=${syncGet1Body.seq}`, {
+    method: 'GET',
+    headers: { 'x-forwarded-for': 'pc-sala-3' },
+  }), {});
+  const syncGet2Body = await syncGet2.json();
+  assert.equal(syncGet2.status, 200);
+  assert.equal(syncGet2Body.cached, true);
+  assert.equal(syncGet2Body.eventos.length, 0);
+
+  console.log('OK: ia_locucao_alerta (raciocínio Gemini + WAV 24kHz), preset_nuvem (Supabase RPC sanitizado), sync_sala (tempo real + cache 3s Free) e hardening HTTP 413/headers validados.');
 } else {
   throw new Error(`Cenário desconhecido: ${mode}`);
 }
