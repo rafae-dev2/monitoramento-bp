@@ -268,7 +268,7 @@
     auditarApontamento: true, // auditoria automática de falso apontamento (operação vs. telemetria)
     minutosInconsistencia: 8, // minutos em inconsistência de apontamento antes de alertar (0 = desliga)
     minutosBateVoltaMax: 55, // minutos máximos em transporte/viagem antes de alertar caminhão retido (0 = desliga)
-    manutencaoPreditivaAtiva: true, // alerta falha mecânica/RPM recorrente (>= 3 em 4h)
+    manutencaoPreditivaAtiva: false, // desativada por padrão (opcional em Preferências)
     metaMoagemTonHora: 420, // t/h meta da moenda da usina (0 = desliga)
     tonHoraPorColhedora: 65, // produtividade média estimada por colhedora colhendo (t/h)
     custoHoraColhedora: 850, // R$/h parada improdutiva colhedora
@@ -336,15 +336,26 @@
   /* ------------------------------------------------------------------ */
 
   const KEY_RADAR_MIGRADO = 'bperes.alertas.radarRapido.v1';
+  const KEY_PREDITIVA_MIGRADO = 'bperes.alertas.preditivaOff.v1';
   let cfg = policy.normalizeCfg(Object.assign({}, PADRAO, carregar(KEY_CFG, PADRAO)));
   try {
+    let mudouMigr = false;
     if (localStorage.getItem(KEY_RADAR_MIGRADO) !== '1') {
       if (Number(cfg.intervaloSeg) >= 45) {
         cfg.intervaloSeg = 20;
-        salvar(KEY_CFG, cfg);
+        mudouMigr = true;
       }
       localStorage.setItem(KEY_RADAR_MIGRADO, '1');
     }
+    if (localStorage.getItem(KEY_PREDITIVA_MIGRADO) !== '1') {
+      cfg.manutencaoPreditivaAtiva = false;
+      if (cfg.categorias && typeof cfg.categorias === 'object') {
+        cfg.categorias.manutencaoPreditiva = false;
+      }
+      mudouMigr = true;
+      localStorage.setItem(KEY_PREDITIVA_MIGRADO, '1');
+    }
+    if (mudouMigr) salvar(KEY_CFG, cfg);
   } catch { /* sem storage */ }
   let meusPresets = carregar(KEY_PRESETS, []);
   let ultimoBackupPreset = carregar(KEY_PRESET_UNDO, null);
@@ -2893,7 +2904,7 @@
   }
 
   function regraManutencaoPreditiva(e, ts) {
-    if (cfg.manutencaoPreditivaAtiva === false) return;
+    if (cfg.manutencaoPreditivaAtiva !== true) return;
     const rec = policy.detectarFalhaRecorrente(e.id, hist, ts, 240, 3);
     const liga = !!rec;
     const st = marcar(e.id, 'manutencaoPreditiva', liga, ts, rec ? rec.ocorrencias : null);
@@ -5877,7 +5888,7 @@
       <h3 class="secao-alertas">Auditoria Fina v5.0, Moenda (t/h) e Custos (R$)</h3>
       <div class="switches">
         <label class="chk"><input id="cfg-auditar-apontamento" type="checkbox"><span>Auditar falso apontamento (operação SGPA incoerente com velocidade/motor)</span></label>
-        <label class="chk"><input id="cfg-manut-preditiva" type="checkbox"><span>Manutenção preditiva (avisar ao atingir 3 alertas mecânicos/RPM em 4h)</span></label>
+        <label class="chk"><input id="cfg-manut-preditiva" type="checkbox"><span>Manutenção preditiva (opcional · desligado por padrão; avisar ao atingir 3 alertas mecânicos/RPM em 4h)</span></label>
         <label class="chk"><input id="cfg-pentefino-ativo" type="checkbox"><span>Regras Pente-Fino (sem operador, chave geral, abastecimento c/ motor ligado)</span></label>
         <label class="chk"><input id="cfg-microparadas-ativo" type="checkbox"><span>Detectar micro-paradas crônicas (efeito serrote / picadinho)</span></label>
       </div>
@@ -9680,7 +9691,7 @@
       'cfg-flow-f2': cfg.flowFrente2Ativa !== false,
       'cfg-flow-f3': cfg.flowFrente3Ativa !== false,
       'cfg-auditar-apontamento': cfg.auditarApontamento !== false,
-      'cfg-manut-preditiva': cfg.manutencaoPreditivaAtiva !== false,
+      'cfg-manut-preditiva': cfg.manutencaoPreditivaAtiva === true,
       'cfg-pentefino-ativo': cfg.penteFinoAtivo !== false,
       'cfg-microparadas-ativo': cfg.microParadasAtiva !== false,
       'cfg-local': cfg.calcularLocal,
@@ -9766,7 +9777,7 @@
       flowFrente2Ativa: $('cfg-flow-f2') ? $('cfg-flow-f2').checked : cfg.flowFrente2Ativa !== false,
       flowFrente3Ativa: $('cfg-flow-f3') ? $('cfg-flow-f3').checked : cfg.flowFrente3Ativa !== false,
       auditarApontamento: $('cfg-auditar-apontamento') ? $('cfg-auditar-apontamento').checked : cfg.auditarApontamento !== false,
-      manutencaoPreditivaAtiva: $('cfg-manut-preditiva') ? $('cfg-manut-preditiva').checked : cfg.manutencaoPreditivaAtiva !== false,
+      manutencaoPreditivaAtiva: $('cfg-manut-preditiva') ? $('cfg-manut-preditiva').checked : cfg.manutencaoPreditivaAtiva === true,
       penteFinoAtivo: $('cfg-pentefino-ativo') ? $('cfg-pentefino-ativo').checked : cfg.penteFinoAtivo !== false,
       microParadasAtiva: $('cfg-microparadas-ativo') ? $('cfg-microparadas-ativo').checked : cfg.microParadasAtiva !== false,
       sentinelaSegundoPlano: $('cfg-sentinela') ? $('cfg-sentinela').checked : cfg.sentinelaSegundoPlano !== false,
