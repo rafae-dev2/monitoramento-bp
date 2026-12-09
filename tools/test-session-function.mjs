@@ -403,7 +403,34 @@ if (mode === 'fresh-inflight') {
   assert.equal(syncGet2Body.cached, true);
   assert.equal(syncGet2Body.eventos.length, 0);
 
-  console.log('OK: ia_locucao_alerta (raciocínio Gemini + WAV 24kHz), preset_nuvem (Supabase RPC sanitizado), sync_sala (tempo real + cache 3s Free) e hardening HTTP 413/headers validados.');
+  // Snapshot vivo da Vinhaça (1 linha dedicada, isolada dos alertas COA/FLOW e com cache 3s próprio)
+  const vhPost = await handler(request('?acao=sync_sala', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': 'pc-vinhaca-1' },
+    body: JSON.stringify({
+      eventos: [{
+        chaveEvento: 'vinhaca|frota_atual',
+        tipo: 'vinhaca',
+        origem: 'vh-pc-1',
+        setor: 'FLOW',
+        numero: 'VINHACA',
+        regra: 'frota_vinhaca',
+        payload: { ts: Date.now(), frota: [{ id: 'VN-4608', numero: '4608', operacao: '800 - CARREG.VINHACA', velocidade: 0 }] },
+      }],
+    }),
+  }), {});
+  assert.equal(vhPost.status, 200);
+  const vhGet = await handler(request('?acao=sync_sala&tipo=vinhaca&since=0', {
+    method: 'GET',
+    headers: { 'x-forwarded-for': 'tv-vinhaca-1' },
+  }), {});
+  const vhGetBody = await vhGet.json();
+  assert.equal(vhGet.status, 200);
+  assert.equal(vhGetBody.eventos.length, 1);
+  assert.equal(vhGetBody.eventos[0].tipo, 'vinhaca');
+  assert.equal(vhGetBody.eventos[0].payload.frota[0].numero, '4608');
+
+  console.log('OK: ia_locucao_alerta (raciocínio Gemini + WAV 24kHz), preset_nuvem (Supabase RPC sanitizado), sync_sala COA/FLOW + Vinhaça (tempo real + cache 3s Free) e hardening HTTP 413/headers validados.');
 } else {
   throw new Error(`Cenário desconhecido: ${mode}`);
 }

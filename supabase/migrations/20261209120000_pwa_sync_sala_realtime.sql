@@ -21,7 +21,7 @@ create table if not exists public.pwa_sync_eventos (
   chave_evento   text        not null unique
                  check (char_length(chave_evento) between 3 and 160),
   tipo           text        not null
-                 check (tipo in ('alerta', 'encerrado', 'ack', 'tratativa')),
+                 check (tipo in ('alerta', 'encerrado', 'ack', 'tratativa', 'vinhaca')),
   origem         text        not null default ''
                  check (char_length(origem) <= 64),
   setor          text        not null default 'todos'
@@ -33,7 +33,7 @@ create table if not exists public.pwa_sync_eventos (
 );
 
 comment on table public.pwa_sync_eventos is
-  'Fila curta de sincronização em tempo real da sala COA/FLOW (alertas confirmados, ACK, tratativas e encerramentos). Retenção automática <= 12h e máx. 500 linhas.';
+  'Fila curta de sincronização em tempo real da sala COA/FLOW (alertas confirmados, ACK, tratativas, encerramentos e snapshot vivo 1-linha da Vinhaça). Retenção automática <= 12h e máx. 500 linhas.';
 
 create index if not exists pwa_sync_eventos_atualizado_idx
   on public.pwa_sync_eventos (atualizado_em desc);
@@ -65,11 +65,13 @@ declare
   v_item jsonb;
   v_chave text;
   v_tipo text;
+  v_filtro_tipo text;
   v_origem text;
   v_setor text;
   v_numero text;
   v_regra text;
   v_payload jsonb;
+  v_max_bytes integer;
   v_since bigint;
   v_limit integer;
   v_max_seq bigint;
@@ -110,10 +112,11 @@ begin
           when jsonb_typeof(v_item->'payload') = 'object' then v_item->'payload'
           else '{}'::jsonb
         end;
+        v_max_bytes := case when v_tipo = 'vinhaca' then 16384 else 2048 end;
 
         if length(v_chave) < 3
-           or v_tipo not in ('alerta', 'encerrado', 'ack', 'tratativa')
-           or octet_length(v_payload::text) > 2048 then
+           or v_tipo not in ('alerta', 'encerrado', 'ack', 'tratativa', 'vinhaca')
+           or octet_length(v_payload::text) > v_max_bytes then
           continue;
         end if;
 
@@ -177,8 +180,47 @@ begin
     when 'listar' then
       v_since := greatest(0, coalesce((p_data->>'sinceSeq')::bigint, 0));
       v_limit := least(40, greatest(1, coalesce((p_data->>'limit')::integer, 25)));
+      v_filtro_tipo := lower(btrim(coalesce(p_data->>'tipo', '')));
 
-      select coalesce(max(seq), 0) into v_max_seq from public.pwa_sync_eventos;
+      if v_filtro_tipo = 'vinhaca' then
+        select coalesce(max(seq), 0) into v_max_seq
+          from public.pwa_sync_eventos
+         where tipo = 'vinhaca';
+
+        select coalesce(
+          jsonb_agg(
+            jsonb_build_object(
+              'seq', sub.seq,
+              'chaveEvento', sub.chave_evento,
+              'tipo', sub.tipo,
+              'origem', sub.origem,
+              'setor', sub.setor,
+              'numero', sub.numero,
+              'regra', sub.regra,
+              'payload', sub.payload,
+              'atualizadoEm', sub.atualizado_em
+            )
+            order by sub.seq asc
+          ),
+          '[]'::jsonb
+        )
+        into v_eventos
+        from (
+          select seq, chave_evento, tipo, origem, setor, numero, regra, payload, atualizado_em
+            from public.pwa_sync_eventos
+           where tipo = 'vinhaca'
+             and seq > v_since
+             and atualizado_em >= now() - interval '15 minutes'
+           order by seq desc
+           limit 2
+        ) as sub;
+
+        return jsonb_build_object('ok', true, 'seq', v_max_seq, 'eventos', v_eventos);
+      end if;
+
+      select coalesce(max(seq), 0) into v_max_seq
+        from public.pwa_sync_eventos
+       where tipo <> 'vinhaca';
 
       if v_since = 0 then
         -- Primeiro contato: catch-up enxuto dos últimos 10 minutos (máx. 20 eventos)
@@ -203,7 +245,8 @@ begin
         from (
           select seq, chave_evento, tipo, origem, setor, numero, regra, payload, atualizado_em
             from public.pwa_sync_eventos
-           where atualizado_em >= now() - interval '10 minutes'
+           where tipo <> 'vinhaca'
+             and atualizado_em >= now() - interval '10 minutes'
            order by seq desc
            limit least(v_limit, 20)
         ) as sub;
@@ -229,7 +272,8 @@ begin
         from (
           select seq, chave_evento, tipo, origem, setor, numero, regra, payload, atualizado_em
             from public.pwa_sync_eventos
-           where seq > v_since
+           where tipo <> 'vinhaca'
+             and seq > v_since
              and atualizado_em >= now() - interval '20 minutes'
            order by seq asc
            limit v_limit

@@ -12,7 +12,7 @@
   var LIVE_STORAGE_KEY_LEGADO = 'bp_vinhaca_live_feed_v1';
   var SESSION_ENDPOINT = '/.netlify/functions/session';
   var MONITORAMENTO_STREAM_API = 'https://api-usa.saas-solinftec.com/monitoramento/v2';
-  var POLL_DIRETO_MS = 25000;
+  var POLL_DIRETO_MS = 15000;
 
   var trackerReal = TrackerMod.criarTracker({ persistir: true });
   var simulador = null;
@@ -484,6 +484,7 @@
       if (lista.some(TrackerMod.ehCaminhaoVinhaca)) {
         trackerReal.processarFrota(lista, agoraTs);
       }
+      agendarPublicacaoVinhacaSync(lista, true);
       if (aberto && !modoSimulacao) renderizar();
     }
   }
@@ -638,6 +639,7 @@
         if (mesclados.some(TrackerMod.ehCaminhaoVinhaca)) {
           trackerReal.processarFrota(mesclados, agoraTs);
         }
+        agendarPublicacaoVinhacaSync(mesclados, false);
         try {
           if (typeof localStorage !== 'undefined' && mesclados.length) {
             localStorage.setItem(LIVE_STORAGE_KEY, JSON.stringify({ ts: agoraTs, lista: mesclados }));
@@ -659,9 +661,198 @@
     return buscaDiretaEmCurso;
   }
 
+  /* ------------------------------------------------------------------ */
+  /* sincronização em tempo real da Vinhaça via Supabase (1 linha Free) */
+  /* ------------------------------------------------------------------ */
+  var SYNC_VH_VISIVEL_MS = 4000;
+  var SYNC_VH_OCULTO_MS = 15000;
+  var SYNC_VH_PAUSA_OCULTO_MS = 5 * 60 * 1000;
+  var syncVhDeviceId = (function () {
+    try {
+      var id = localStorage.getItem('bp_vinhaca_sync_dev_v1');
+      if (!id) {
+        id = 'vh-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
+        localStorage.setItem('bp_vinhaca_sync_dev_v1', id);
+      }
+      return id;
+    } catch (_e) {
+      return 'vh-' + Math.random().toString(36).slice(2, 9);
+    }
+  })();
+  var syncVhAtivo = false;
+  var syncVhCursor = 0;
+  var syncVhTimer = null;
+  var syncVhPubTimer = null;
+  var syncVhEmVoo = false;
+  var syncVhFalhas = 0;
+  var syncVhConectado = false;
+  var syncVhOcultoDesde = 0;
+  var syncVhUltimoHash = '';
+  var syncVhUltimoEnvioTs = 0;
+  var syncVhListaPendente = null;
+
+  function compactarFrotaParaSyncSupabase(lista) {
+    if (!Array.isArray(lista) || !lista.length) return [];
+    var out = [];
+    for (var i = 0; i < lista.length && out.length < 30; i += 1) {
+      var e = lista[i];
+      if (!e || (!TrackerMod.ehCaminhaoVinhaca(e) && !TrackerMod.ehTratorVinhaca(e))) continue;
+      out.push({
+        id: e.id != null ? String(e.id) : String(e.numero || ''),
+        numero: String(e.numero || ''),
+        nome: e.nome ? String(e.nome).slice(0, 60) : '',
+        tipo: e.tipo ? String(e.tipo).slice(0, 40) : '',
+        grupoEquipamento: e.grupoEquipamento ? String(e.grupoEquipamento).slice(0, 48) : '',
+        operacao: e.operacao ? String(e.operacao).slice(0, 64) : '',
+        operador: e.operador ? String(e.operador).slice(0, 48) : '',
+        cdFazenda: e.cdFazenda ? String(e.cdFazenda).slice(0, 12) : '',
+        descFazenda: e.descFazenda ? String(e.descFazenda).slice(0, 48) : '',
+        local: e.local ? String(e.local).slice(0, 56) : '',
+        velocidade: Number(e.velocidade) || 0,
+        rpm: Number(e.rpm) || 0,
+        motor: e.motor === false ? false : (e.motor === true ? true : null),
+        atraso: e.atraso != null && Number.isFinite(Number(e.atraso)) ? Math.round(Number(e.atraso)) : null,
+        tsEquipamento: Number(e.tsEquipamento) || 0,
+        operacaoDuracaoMs: Number(e.operacaoDuracaoMs) || 0,
+        lat: typeof e.lat === 'number' && Number.isFinite(e.lat) ? Number(e.lat.toFixed(5)) : null,
+        lon: typeof e.lon === 'number' && Number.isFinite(e.lon) ? Number(e.lon.toFixed(5)) : null,
+        geohash: e.geohash ? String(e.geohash).slice(0, 14) : ''
+      });
+    }
+    return out;
+  }
+
+  function agendarPublicacaoVinhacaSync(lista, urgente) {
+    if (modoSimulacao || !Array.isArray(lista) || !lista.length) return;
+    if (syncVhFalhas >= 3) return; // evita insistir em ambiente offline/estático sem Netlify Functions
+    var compacta = compactarFrotaParaSyncSupabase(lista);
+    if (!compacta.length) return;
+    var hash = compacta.map(function (x) {
+      return x.numero + '|' + x.operacao + '|' + x.velocidade + '|' + (x.lat || '') + ',' + (x.lon || '') + '|' + x.geohash + '|' + (x.atraso || '');
+    }).join(';');
+    if (hash === syncVhUltimoHash && Date.now() - syncVhUltimoEnvioTs < 30000) return;
+    syncVhListaPendente = { compacta: compacta, hash: hash };
+    var espera = urgente ? 1200 : Math.max(1200, 6000 - (Date.now() - syncVhUltimoEnvioTs));
+    if (syncVhPubTimer) return;
+    syncVhPubTimer = setTimeout(enviarPublicacaoVinhacaSync, espera);
+  }
+
+  function enviarPublicacaoVinhacaSync() {
+    if (syncVhPubTimer) {
+      clearTimeout(syncVhPubTimer);
+      syncVhPubTimer = null;
+    }
+    if (!syncVhListaPendente || modoSimulacao || typeof fetch !== 'function') return;
+    var pack = syncVhListaPendente;
+    syncVhListaPendente = null;
+    syncVhUltimoHash = pack.hash;
+    syncVhUltimoEnvioTs = Date.now();
+
+    var headers = { 'content-type': 'application/json' };
+    if (typeof window !== 'undefined' && window.__APP_KEY) headers['x-app-key'] = String(window.__APP_KEY);
+    fetch(SESSION_ENDPOINT + '?acao=sync_sala', {
+      method: 'POST',
+      headers: headers,
+      body: JSON.stringify({
+        eventos: [{
+          chaveEvento: 'vinhaca|frota_atual',
+          tipo: 'vinhaca',
+          origem: syncVhDeviceId,
+          setor: 'FLOW',
+          numero: 'VINHACA',
+          regra: 'frota_vinhaca',
+          payload: { ts: Date.now(), frota: pack.compacta }
+        }]
+      })
+    }).then(function (r) {
+      if (r.ok) return r.json().catch(function () { return null; });
+      if (r.status === 404) syncVhFalhas = 4;
+      return null;
+    }).then(function (j) {
+      if (j && j.ok) {
+        syncVhFalhas = 0;
+        syncVhConectado = true;
+        if (Number(j.seq) > syncVhCursor) syncVhCursor = Number(j.seq);
+      }
+    }).catch(function () { /* fallback silencioso */ });
+  }
+
+  function agendarProximoSyncVinhaca() {
+    if (syncVhTimer) {
+      clearTimeout(syncVhTimer);
+      syncVhTimer = null;
+    }
+    if (!syncVhAtivo || !aberto || modoSimulacao) return;
+    var oculto = typeof document !== 'undefined' && document.hidden;
+    if (oculto) {
+      if (!syncVhOcultoDesde) syncVhOcultoDesde = Date.now();
+      if (Date.now() - syncVhOcultoDesde > SYNC_VH_PAUSA_OCULTO_MS) return;
+    } else {
+      syncVhOcultoDesde = 0;
+    }
+    var baseMs = oculto ? SYNC_VH_OCULTO_MS : SYNC_VH_VISIVEL_MS;
+    var backoffMs = syncVhFalhas > 0 ? Math.min(300000, 30000 * Math.pow(2, syncVhFalhas - 1)) : baseMs;
+    syncVhTimer = setTimeout(puxarFrotaVinhacaSync, Math.max(baseMs, backoffMs));
+  }
+
+  function puxarFrotaVinhacaSync() {
+    if (syncVhEmVoo || !syncVhAtivo || !aberto || modoSimulacao || typeof fetch !== 'function') return;
+    syncVhEmVoo = true;
+    fetch(SESSION_ENDPOINT + '?acao=sync_sala&tipo=vinhaca&since=' + encodeURIComponent(String(syncVhCursor)) + '&limit=2', {
+      method: 'GET',
+      headers: { accept: 'application/json' }
+    }).then(function (r) {
+      if (!r.ok) {
+        syncVhFalhas = r.status === 404 ? 4 : Math.min(4, syncVhFalhas + 1);
+        return null;
+      }
+      return r.json().catch(function () { return null; });
+    }).then(function (j) {
+      if (!j || !j.ok) return;
+      syncVhFalhas = 0;
+      syncVhConectado = true;
+      if (Number(j.seq) > syncVhCursor) syncVhCursor = Number(j.seq);
+      var evs = Array.isArray(j.eventos) ? j.eventos : [];
+      for (var i = 0; i < evs.length; i += 1) {
+        var ev = evs[i];
+        if (!ev || ev.origem === syncVhDeviceId || !ev.payload || !Array.isArray(ev.payload.frota)) continue;
+        var tsEv = Number(ev.payload.ts) || Date.now();
+        var mesclados = mesclarListaNaFrotaReal(ev.payload.frota, tsEv);
+        if (mesclados.length) {
+          ultimaFrotaReal = mesclados;
+          ultimoTsReal = tsEv;
+          if (!origemTelemetria) origemTelemetria = 'sgpa';
+          if (mesclados.some(TrackerMod.ehCaminhaoVinhaca)) {
+            trackerReal.processarFrota(mesclados, tsEv);
+          }
+          if (aberto && !modoSimulacao) renderizar();
+        }
+      }
+    }).catch(function () {
+      syncVhFalhas = Math.min(4, syncVhFalhas + 1);
+    }).finally(function () {
+      syncVhEmVoo = false;
+      agendarProximoSyncVinhaca();
+    });
+  }
+
+  function iniciarSyncVinhacaSupabase() {
+    if (syncVhAtivo) return;
+    syncVhAtivo = true;
+    syncVhFalhas = 0;
+    puxarFrotaVinhacaSync();
+  }
+
+  function pararSyncVinhacaSupabase() {
+    syncVhAtivo = false;
+    if (syncVhTimer) { clearTimeout(syncVhTimer); syncVhTimer = null; }
+    if (syncVhPubTimer) { clearTimeout(syncVhPubTimer); syncVhPubTimer = null; }
+  }
+
   function iniciarTelemetriaDireta() {
     if (!modoPaginaDedicada) return;
     buscarTelemetriaSgpaDireta(true);
+    iniciarSyncVinhacaSupabase();
     if (timerPollDireto) return;
     timerPollDireto = setInterval(function () {
       if (!aberto || modoSimulacao) return;
@@ -671,7 +862,9 @@
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', function () {
         if (document.visibilityState === 'visible' && aberto && !modoSimulacao) {
+          syncVhOcultoDesde = 0;
           buscarTelemetriaSgpaDireta(false);
+          puxarFrotaVinhacaSync();
         }
       });
     }
@@ -757,7 +950,9 @@
     if (clockPill) {
       var linkTxt = modoSimulacao
         ? '🎮 Simulador'
-        : (streamVivo ? '📡 Stream GPS' : (origemTelemetria === 'sgpa' ? '🔄 SGPA' : '🗺️ Mapa'));
+        : (streamVivo
+          ? (syncVhConectado ? '⚡ Stream + Sync' : '📡 Stream GPS')
+          : (syncVhConectado ? '🔗 Sync Sala' : (origemTelemetria === 'sgpa' ? '🔄 SGPA' : '🗺️ Mapa')));
       clockPill.textContent = iconePer + ' ' + parts.relogioTxt + ' · ' + linkTxt;
     }
   }
@@ -2422,6 +2617,7 @@
     atualizarBotoesModo();
     renderizar();
     iniciarTicker();
+    if (!modoSimulacao) iniciarSyncVinhacaSupabase();
   }
 
   function iniciarPaginaDedicada() {
@@ -2452,6 +2648,7 @@
     if (modoPaginaDedicada) return;
     aberto = false;
     pararTicker();
+    pararSyncVinhacaSupabase();
     if (overlayEl) overlayEl.classList.add('hide');
   }
 
@@ -2482,6 +2679,9 @@
     }
     if (!modoPaginaDedicada) {
       transmitirFrotaAoVivo(mesclados, ultimoTsReal);
+    }
+    if (mesclados.length) {
+      agendarPublicacaoVinhacaSync(mesclados, false);
     }
     if (aberto && !modoSimulacao) renderizar();
   }

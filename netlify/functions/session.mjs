@@ -748,13 +748,14 @@ const SYNC_MEMORIA_MAX = 120;
 const syncSalaMemoria = [];
 let syncSalaSeqMem = 0;
 let syncCacheListar = { ts: 0, seq: 0, eventos: [], via: 'memoria_borda', migracaoPendente: false };
+let syncCacheVinhaca = { ts: 0, seq: 0, eventos: [], via: 'memoria_borda', migracaoPendente: false };
 let syncRpcIndisponivelAte = 0;
 
 function sanitizarEventoSyncSala(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const chaveEvento = String(raw.chaveEvento || '').trim().slice(0, 160);
   const tipo = String(raw.tipo || '').trim().toLowerCase();
-  if (chaveEvento.length < 3 || !['alerta', 'encerrado', 'ack', 'tratativa'].includes(tipo)) return null;
+  if (chaveEvento.length < 3 || !['alerta', 'encerrado', 'ack', 'tratativa', 'vinhaca'].includes(tipo)) return null;
   const origem = String(raw.origem || '').trim().slice(0, 64);
   const setorBruto = String(raw.setor || 'todos').toUpperCase();
   const setor = setorBruto === 'COA' || setorBruto === 'FLOW' ? setorBruto : 'todos';
@@ -772,7 +773,8 @@ function sanitizarEventoSyncSala(raw) {
   } catch {
     return null;
   }
-  if (serial.length > 2048) return null;
+  const maxBytes = tipo === 'vinhaca' ? 16384 : 2048;
+  if (serial.length > maxBytes) return null;
   return { chaveEvento, tipo, origem, setor, numero, regra, payload };
 }
 
@@ -845,7 +847,8 @@ async function operarSyncSala(metodo, params, corpo) {
     }
     const mem = gravarSyncSalaMemoria(limpos);
     const db = await chamarRpcSyncSalaSupabase('publicar', { eventos: limpos });
-    syncCacheListar.ts = 0; // invalida cache de leitura para propagação imediata na sala
+    if (limpos.some((e) => e.tipo === 'vinhaca')) syncCacheVinhaca.ts = 0;
+    if (limpos.some((e) => e.tipo !== 'vinhaca')) syncCacheListar.ts = 0;
     if (db.disponivel && db.dados) {
       return {
         status: 200,
@@ -869,36 +872,40 @@ async function operarSyncSala(metodo, params, corpo) {
     };
   }
 
-  // GET: leitura incremental com cache compartilhado de 3 s
+  // GET: leitura incremental com cache compartilhado de 3 s (separado para alertas COA/FLOW e Vinhaça)
   const sinceSeq = Math.max(0, Number.parseInt(params.get('since') || '0', 10) || 0);
   const limit = Math.min(40, Math.max(1, Number.parseInt(params.get('limit') || '25', 10) || 25));
+  const filtroTipo = String(params.get('tipo') || '').trim().toLowerCase() === 'vinhaca' ? 'vinhaca' : '';
+  const ehVinhaca = filtroTipo === 'vinhaca';
+  const cacheRef = ehVinhaca ? syncCacheVinhaca : syncCacheListar;
   const agoraMs = Date.now();
 
-  if (syncCacheListar.ts > 0 && agoraMs - syncCacheListar.ts < SYNC_CACHE_TTL_MS) {
+  if (cacheRef.ts > 0 && agoraMs - cacheRef.ts < SYNC_CACHE_TTL_MS) {
     const filtrados = sinceSeq === 0
-      ? syncCacheListar.eventos.slice(-Math.min(limit, 20))
-      : syncCacheListar.eventos.filter((e) => Number(e.seq) > sinceSeq).slice(0, limit);
+      ? cacheRef.eventos.slice(-Math.min(limit, ehVinhaca ? 2 : 20))
+      : cacheRef.eventos.filter((e) => Number(e.seq) > sinceSeq).slice(0, limit);
     return {
       status: 200,
       body: {
         ok: true,
-        via: syncCacheListar.via,
+        via: cacheRef.via,
         cached: true,
-        migracaoPendente: syncCacheListar.migracaoPendente,
-        seq: syncCacheListar.seq,
+        migracaoPendente: cacheRef.migracaoPendente,
+        seq: cacheRef.seq,
         eventos: filtrados,
       },
     };
   }
 
-  // Busca janela enxuta no Supabase (apenas novos a partir do menor cursor seguro ou últimos 10 min)
-  const db = await chamarRpcSyncSalaSupabase('listar', { sinceSeq: 0, limit: 40 });
+  const db = await chamarRpcSyncSalaSupabase('listar', { sinceSeq: 0, limit: ehVinhaca ? 2 : 40, tipo: filtroTipo });
   if (db.disponivel && db.dados) {
     const listaDb = Array.isArray(db.dados.eventos) ? db.dados.eventos : [];
     const maxSeq = Number(db.dados.seq) || 0;
-    syncCacheListar = { ts: agoraMs, seq: maxSeq, eventos: listaDb, via: db.via, migracaoPendente: false };
+    const novoCache = { ts: agoraMs, seq: maxSeq, eventos: listaDb, via: db.via, migracaoPendente: false };
+    if (ehVinhaca) syncCacheVinhaca = novoCache;
+    else syncCacheListar = novoCache;
     const filtrados = sinceSeq === 0
-      ? listaDb.slice(-Math.min(limit, 20))
+      ? listaDb.slice(-Math.min(limit, ehVinhaca ? 2 : 20))
       : listaDb.filter((e) => Number(e.seq) > sinceSeq).slice(0, limit);
     return {
       status: 200,
@@ -906,23 +913,27 @@ async function operarSyncSala(metodo, params, corpo) {
     };
   }
 
+  const memFiltradaTipo = syncSalaMemoria.filter((e) => (ehVinhaca ? e.tipo === 'vinhaca' : e.tipo !== 'vinhaca'));
+  const maxSeqMem = memFiltradaTipo.length ? memFiltradaTipo[memFiltradaTipo.length - 1].seq : 0;
   const filtradosMem = sinceSeq === 0
-    ? syncSalaMemoria.slice(-Math.min(limit, 20))
-    : syncSalaMemoria.filter((e) => Number(e.seq) > sinceSeq).slice(0, limit);
-  syncCacheListar = {
+    ? memFiltradaTipo.slice(-Math.min(limit, ehVinhaca ? 2 : 20))
+    : memFiltradaTipo.filter((e) => Number(e.seq) > sinceSeq).slice(0, limit);
+  const novoCacheMem = {
     ts: agoraMs,
-    seq: syncSalaSeqMem,
-    eventos: syncSalaMemoria.slice(-40),
+    seq: maxSeqMem,
+    eventos: memFiltradaTipo.slice(-40),
     via: 'memoria_borda',
     migracaoPendente: Boolean(db.migracaoPendente),
   };
+  if (ehVinhaca) syncCacheVinhaca = novoCacheMem;
+  else syncCacheListar = novoCacheMem;
   return {
     status: 200,
     body: {
       ok: true,
       via: 'memoria_borda',
       migracaoPendente: Boolean(db.migracaoPendente),
-      seq: syncSalaSeqMem,
+      seq: maxSeqMem,
       eventos: filtradosMem,
     },
   };
