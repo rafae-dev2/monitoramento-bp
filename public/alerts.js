@@ -7510,7 +7510,7 @@
           <div class="comboio-card cat-${esc(item.categoriaApoio)}" data-comboio-id="${esc(item.id)}">
             <div class="comboio-top">
               <span class="comboio-rank">#${item.ordem}</span>
-              <strong class="comboio-eq">${ico} Frota ${esc(item.numero)}</strong>
+              <strong class="comboio-eq bp-fleet-plate ${/caminh|pipa|carreta|tanque|canav|vinha/i.test(item.nome || '') ? 'is-flow' : 'is-coa'}">${conteudoPlacaFrota('Frota', item.numero)}</strong>
               <span class="a-chip">${esc(item.frente)}</span>
               <span class="comboio-rs">~R$ ${item.custoRs.toLocaleString('pt-BR')}</span>
             </div>
@@ -7528,7 +7528,7 @@
 
     // 3) Radar Climático & Regra 30-30-30 de Risco de Incêndio
     const bombTxt = radar.bombeiroProximo
-      ? `🚒 Bombeiro/Pipa mais próximo: <b>Frota ${esc(radar.bombeiroProximo.numero)}</b>${radar.bombeiroProximo.frente ? ' (' + esc(radar.bombeiroProximo.frente) + ')' : ''}${radar.bombeiroProximo.km !== null ? ` a <b>${radar.bombeiroProximo.km} km</b>` : ''}`
+      ? `🚒 Bombeiro/Pipa mais próximo: <span class="bp-fleet-plate is-flow tam-sm">${conteudoPlacaFrota('Frota', radar.bombeiroProximo.numero)}</span>${radar.bombeiroProximo.frente ? ' (' + esc(radar.bombeiroProximo.frente) + ')' : ''}${radar.bombeiroProximo.km !== null ? ` a <b>${radar.bombeiroProximo.km} km</b>` : ''}`
       : '🚒 Nenhum caminhão bombeiro/pipa identificado na telemetria atual';
     html.push(`
       <div class="radar-303030 bandeira-${esc(radar.bandeira)}">
@@ -7564,7 +7564,7 @@
           : '<p class="fine">Aguardando leitura das frentes para eleger a Frente Destaque do turno.</p>'}
         ${dds.operadoresDestaque.length
           ? '<div class="dds-ops">' + dds.operadoresDestaque.map((op, i) =>
-              `<div class="dds-op"><span>${i === 0 ? '⭐' : '👏'} <b>${esc(op.operador)}</b> · Frota ${esc(op.frota)}</span><b>${op.score} pts · 0 infração</b></div>`
+              `<div class="dds-op"><span>${i === 0 ? '⭐' : '👏'} <b>${esc(op.operador)}</b> <span class="bp-fleet-plate is-coa tam-sm">${conteudoPlacaFrota('Frota', op.frota)}</span></span><b>${op.score} pts · 0 infração</b></div>`
             ).join('') + '</div>'
           : '<p class="fine">Operadores exemplares (zero excesso de velocidade/RPM/falso apontamento) aparecerão aqui.</p>'}
       </div>
@@ -7987,7 +7987,7 @@
       htmlPartes.push(
         '<div class="ctt-sec"><h4>📡 Frota Muda — sem telemetria (' + res.frotasMudas.length + ')</h4>' +
         res.frotasMudas.slice(0, 8).map((m) =>
-          `<div class="ctt-row"><div><b>${esc(m.numero)}</b> · ${esc(m.frente)}<br><small>sem sinal há ${m.minutos} min · últ. op: ${esc(m.operacao)}${m.local ? ' · ' + esc(m.local) : ''}</small></div>` +
+          `<div class="ctt-row"><div><span class="bp-fleet-plate is-alerta tam-sm">${conteudoPlacaFrota('Frota', m.numero)}</span> · ${esc(m.frente)}<br><small>sem sinal há ${m.minutos} min · últ. op: ${esc(m.operacao)}${m.local ? ' · ' + esc(m.local) : ''}</small></div>` +
           `<button type="button" data-ctt-mapa="${esc(m.id)}">📍 último ponto</button></div>`
         ).join('') +
         '</div>'
@@ -8006,7 +8006,8 @@
           const mins = Math.round(o.segAcumulados / 60);
           const litros = Math.round((o.segAcumulados / 3600) * 4 * 10) / 10;
           const pct = Math.max(12, Math.round((o.segAcumulados / maxSeg) * 100));
-          return `<div class="ctt-diesel"><div class="ctt-diesel-top"><b>${esc(o.classe)} ${esc(o.numero)}</b><span>${mins} min (~${litros} L)</span></div>` +
+          const clsSetor = /caminh|pipa|carreta|tanque|canav|vinha/i.test(o.classe || '') ? 'is-flow' : 'is-coa';
+          return `<div class="ctt-diesel"><div class="ctt-diesel-top"><strong class="bp-fleet-plate ${clsSetor} tam-sm">${conteudoPlacaFrota(o.classe, o.numero)}</strong><span>${mins} min (~${litros} L)</span></div>` +
             `<div class="ctt-diesel-bar"><span style="width:${pct}%"></span></div>` +
             `<small>${esc(o.frente || 'Sem frente')}${o.operador ? ' · ' + esc(o.operador) : ''}</small></div>`;
         }).join('') +
@@ -8307,6 +8308,20 @@
     return `<div class="a-status-vivo status-ativo"><span class="a-vivo-dot" aria-hidden="true"></span><b>EM CURSO AGORA</b> · há ${esc(sit.duracaoTxt)}${picoStr}</div>`;
   }
 
+  function conteudoPlacaFrota(classe, numero) {
+    const clsStr = String(classe || '').trim();
+    const numStr = String(numero || '').trim();
+    if (clsStr && numStr) {
+      return `<span class="bp-plate-pref">${esc(clsStr)}</span> <span class="bp-plate-num">${esc(numStr)}</span>`;
+    }
+    const combinado = (clsStr || numStr).trim();
+    const m = combinado.match(/^(.+?)\s+(\d[\w-]*)$/);
+    if (m) {
+      return `<span class="bp-plate-pref">${esc(m[1])}</span> <span class="bp-plate-num">${esc(m[2])}</span>`;
+    }
+    return `<span class="bp-plate-num">${esc(combinado)}</span>`;
+  }
+
   function card(a, comAccoes, contexto) {
     const ts = agora();
     const reconhecido = alertaReconhecido(a, ts);
@@ -8334,10 +8349,11 @@
           <span>${a.iaAnalise.causaRaiz ? `<b>Causa:</b> ${esc(a.iaAnalise.causaRaiz)} ` : ''}${a.iaAnalise.acaoImediata ? `· <b>Ação:</b> ${esc(a.iaAnalise.acaoImediata)}` : (!a.iaAnalise.causaRaiz ? esc(a.iaAnalise.falaInteligente) : '')}</span>
         </div>`
       : '';
+    const placaSetorCls = setor === 'FLOW' ? 'is-flow' : 'is-coa';
     d.innerHTML = `
       <div class="a-top">
         <span class="a-icone">${a.icone}</span>
-        <strong class="a-eq">${esc(a.classe)} ${esc(a.numero)}</strong>
+        <strong class="a-eq bp-fleet-plate ${placaSetorCls}">${conteudoPlacaFrota(a.classe, a.numero)}</strong>
         <span class="a-chip ${setor === 'FLOW' ? 'setor-flow' : 'setor-coa'}">${setor === 'FLOW' ? '🚛 FLOW' : '🚜 COA'}</span>
         <span class="a-chip">${esc(a.nome)}</span>
         ${a.fonte === 'portal' ? '<span class="a-chip oficial">SGPA</span>' : ''}
@@ -8634,7 +8650,7 @@
         itemEl.innerHTML =
           `<div class="enc-top">` +
             `<span class="a-chip verde">🟢 JÁ PAROU há ${esc(sit.encerradoHaTxt || 'instantes')}</span>` +
-            `<strong class="enc-eq">${esc(enc.classe)} ${esc(enc.numero)}</strong>` +
+            `<strong class="enc-eq bp-fleet-plate tam-sm ${setorE === 'FLOW' ? 'is-flow' : 'is-coa'}">${conteudoPlacaFrota(enc.classe, enc.numero)}</strong>` +
             `<span class="a-chip ${setorE === 'FLOW' ? 'setor-flow' : 'setor-coa'}">${setorE === 'FLOW' ? '🚛 FLOW' : '🚜 COA'}</span>` +
             `<span class="a-chip">${esc(enc.nome)}</span>` +
             `<span class="a-hora">${hora(enc.inicio || enc.ts)} → ${hora(enc.encerradoEm)} · durou ${esc(sit.duracaoTxt)}${sit.picoTxt ? ' · pico ' + esc(sit.picoTxt) : ''}</span>` +
@@ -8682,7 +8698,7 @@
         d.className = 'alerta menor';
         d.style.setProperty('--cor', r.cor);
         d.innerHTML =
-          `<div class="a-top"><span class="a-icone">${r.icone}</span><strong class="a-eq">${esc(h.equipamento)}</strong>` +
+          `<div class="a-top"><span class="a-icone">${r.icone}</span><strong class="a-eq bp-fleet-plate tam-sm ${setorH === 'FLOW' ? 'is-flow' : 'is-coa'}">${conteudoPlacaFrota(h.equipamento, '')}</strong>` +
           `<span class="a-chip ${setorH === 'FLOW' ? 'setor-flow' : 'setor-coa'}">${setorH === 'FLOW' ? '🚛 FLOW' : '🚜 COA'}</span>` +
           `<span class="a-chip">${esc(h.nomeAlarme || r.nome)}</span>` +
           `${durHistTxt ? `<span class="a-chip verde">⏱️ durou ${esc(durHistTxt)}${picoHistTxt ? ' · pico ' + esc(picoHistTxt) : ''}</span>` : ''}` +

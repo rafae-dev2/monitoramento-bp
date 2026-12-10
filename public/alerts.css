@@ -7055,3 +7055,146 @@ html[data-acabamento='studio-claro'] #toasts .toast {
   box-shadow: 0 2px 8px rgba(28, 25, 23, 0.08);
 }
 
+/* ==================== PLACAS PREMIUM DE FROTA — MONITORAMENTO COA & FLOW ==================== */
+.alerta .a-top,
+.alerta-encerrado-card .enc-top,
+.comboio-top,
+.ctt-diesel-top {
+  align-items: center;
+}
+
+.bp-fleet-plate {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px 3px 11px;
+  border-radius: 7px;
+  background-color: #0e1624;
+  background-image:
+    radial-gradient(120% 100% at 0% 0%, rgba(251, 191, 36, 0.14) 0%, rgba(251, 191, 36, 0) 64%),
+    linear-gradient(180deg, rgba(24, 33, 49, 0.96) 0%, rgba(11, 17, 29, 0.98) 100%);
+  color: #ffffff !important;
+  border: 1px solid rgba(251, 191, 36, 0.44);
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.42);
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.03em;
+  vertical-align: middle;
+  max-width: 100%;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.bp-fleet-plate::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: linear-gradient(180deg, #fde68a 0%, #f59e0b 55%, #b45309 100%);
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.55);
+}
+
+.bp-fleet-plate .bp-plate-pref {
+  font-size: 0.68em;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #fcd34d;
+  opacity: 0.94;
+  padding-right: 6px;
+  border-right: 1px solid rgba(251, 191, 36, 0.26);
+  white-space: nowrap;
+}
+
+.bp-fleet-plate .bp-plate-num {
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+}
+
+/* Variante COA (Colhedoras, Tratores, Transbordos, Campo) — Cobalto metálico */
+.bp-fleet-plate.is-coa {
+  background-color: #0d182d;
+  background-image:
+    radial-gradient(120% 100% at 0% 0%, rgba(59, 130, 246, 0.22) 0%, rgba(59, 130, 246, 0) 64%),
+    linear-gradient(180deg, rgba(19, 34, 62, 0.96) 0%, rgba(10, 19, 38, 0.98) 100%);
+  border-color: rgba(96, 165, 250, 0.5);
+}
+
+.bp-fleet-plate.is-coa::before {
+  background: linear-gradient(180deg, #93c5fd 0%, #3b82f6 55%, #1d4ed8 100%);
+  box-shadow: 0 0 9px rgba(59, 130, 246, 0.65);
+}
+
+.bp-fleet-plate.is-coa .bp-plate-pref {
+  color: #93c5fd;
+  border-right-color: rgba(96, 165, 250, 0.28);
+}
+
+/* Variante Crítica / Emergência / Frota Muda — Rubi metálico */
+.bp-fleet-plate.is-alerta,
+.alerta.sev3 .a-eq.bp-fleet-plate,
+.alerta.sev4 .a-eq.bp-fleet-plate,
+.alerta.emergencia .a-eq.bp-fleet-plate {
+  background-color: #1f0c14;
+  background-image:
+    radial-gradient(120% 100% at 0% 0%, rgba(248, 113, 113, 0.22) 0%, rgba(248, 113, 113, 0) 64%),
+    linear-gradient(180deg, rgba(44, 16, 24, 0.96) 0%, rgba(22, 9, 14, 0.98) 100%);
+  border-color: rgba(248, 113, 113, 0.58);
+}
+
+.bp-fleet-plate.is-alerta::before,
+.alerta.sev3 .a-eq.bp-fleet-plate::before,
+.alerta.sev4 .a-eq.bp-fleet-plate::before,
+.alerta.emergencia .a-eq.bp-fleet-plate::before {
+  background: linear-gradient(180deg, #fecaca 0%, #ef4444 55%, #b91c1c 100%);
+  box-shadow: 0 0 9px rgba(239, 68, 68, 0.65);
+}
+
+.bp-fleet-plate.is-alerta .bp-plate-pref,
+.alerta.sev3 .a-eq.bp-fleet-plate .bp-plate-pref,
+.alerta.sev4 .a-eq.bp-fleet-plate .bp-plate-pref,
+.alerta.emergencia .a-eq.bp-fleet-plate .bp-plate-pref {
+  color: #fca5a5;
+  border-right-color: rgba(248, 113, 113, 0.32);
+}
+
+/* Tamanho compacto (Histórico, Recém-normalizados, Frota Muda, DDS) */
+.bp-fleet-plate.tam-sm,
+.alerta .a-eq.bp-fleet-plate.tam-sm {
+  font-size: 12.5px;
+  padding: 2px 8px 2px 9px;
+  border-radius: 6px;
+  gap: 5px;
+}
+
+/* Destaque ampliado em Modo Telão COA */
+html[data-telao='1'] #toasts .alerta .a-eq.bp-fleet-plate,
+html[data-telao='1'] .alerta .a-eq.bp-fleet-plate {
+  font-size: 16.5px;
+  padding: 4px 11px 4px 13px;
+}
+
+@media (max-width: 640px) {
+  .bp-fleet-plate,
+  .alerta .a-eq.bp-fleet-plate {
+    font-size: 13px;
+    padding: 2px 8px 2px 10px;
+  }
+  .bp-fleet-plate.tam-sm,
+  .alerta .a-eq.bp-fleet-plate.tam-sm {
+    font-size: 12px;
+  }
+}
+
+

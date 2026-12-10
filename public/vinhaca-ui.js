@@ -21,6 +21,7 @@
   var modoAmbiente = 'auto'; // 'auto' | 'dia' | 'entardecer' | 'noite'
   var estacoesExpandidasManual = { usina: false, oficina: false, lavador: false, posto: false };
   var tabelaAtivosMinimizada = false;
+  var tabelaHistMinimizada = false;
   var cockpitAberto = true;
   var focoTelemetriaNum = ''; // número da frota selecionada no Cockpit 3D (ex.: '4617' ou '32268')
   var CAPACIDADE_RODOTREM_M3 = 60; // 2 tanques de fibra × 30 m³ (Scania 9 Eixos)
@@ -1167,7 +1168,7 @@
       '      <div class="vh-table-wrap" id="vh-tabela-ativos"></div>',
       '    </section>',
       '    <section class="vh-card" id="vh-card-hist">',
-      '      <h3><span>🏁 Ciclos Fechados no Turno (Líquido s/ Paradas)</span><span id="vh-hist-count">0</span></h3>',
+      '      <h3><span>🏁 Ciclos Fechados no Turno (Líquido s/ Paradas)</span><span class="vh-card-head-actions"><span id="vh-hist-count">0</span><button type="button" class="vh-card-min-btn" id="vh-btn-min-hist" data-toggle-hist="1" title="Minimizar ou expandir tabela de Ciclos Fechados">— Minimizar</button></span></h3>',
       '      <div class="vh-table-wrap" id="vh-tabela-hist"></div>',
       '    </section>',
       '  </div>',
@@ -1201,7 +1202,7 @@
     document.body.appendChild(div);
     overlayEl = div;
 
-    // Delegação única para dock automatizado, cockpit 3D, minimizar Frota em Ciclo e foco no mapa sem recriar listeners a cada 1s
+    // Delegação única para dock automatizado, cockpit 3D, minimizar tabelas e foco no mapa sem recriar listeners a cada 1s
     div.addEventListener('click', function (ev) {
       if (!ev.target || typeof ev.target.closest !== 'function') return;
       var btnFocusMap = ev.target.closest('[data-focus-map]');
@@ -1231,6 +1232,12 @@
       var btnAtivosToggle = ev.target.closest('[data-toggle-ativos]');
       if (btnAtivosToggle) {
         tabelaAtivosMinimizada = !tabelaAtivosMinimizada;
+        renderizar();
+        return;
+      }
+      var btnHistToggle = ev.target.closest('[data-toggle-hist]');
+      if (btnHistToggle) {
+        tabelaHistMinimizada = !tabelaHistMinimizada;
         renderizar();
         return;
       }
@@ -3052,8 +3059,17 @@
     }
 
     // 9) Tabela de Ciclos Fechados (com TODAS as paradas detalhadas + Total de Paradas + Ciclo Líquido descontando paradas)
+    var cardHist = overlayEl.querySelector('#vh-card-hist');
+    var btnMinHist = overlayEl.querySelector('#vh-btn-min-hist');
+    if (gridBottom) gridBottom.classList.toggle('hist-minimizado', tabelaHistMinimizada);
+    if (cardHist) cardHist.classList.toggle('card-minimizado', tabelaHistMinimizada);
+    if (btnMinHist) {
+      btnMinHist.textContent = tabelaHistMinimizada ? '➕ Expandir' : '— Minimizar';
+    }
     overlayEl.querySelector('#vh-hist-count').textContent = String(historico.length);
-    if (!historico.length) {
+    if (tabelaHistMinimizada) {
+      // mantém tabela recolhida via CSS sem reescrever DOM desnecessariamente
+    } else if (!historico.length) {
       overlayEl.querySelector('#vh-tabela-hist').innerHTML =
         '<div class="vh-empty">Os ciclos completos aparecerão aqui assim que um caminhão retornar à Base Fundo 14.</div>';
     } else {

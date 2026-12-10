@@ -2569,8 +2569,13 @@
   display: none;
 }
 
-.vh-grid-bottom.ativos-minimizado {
+.vh-grid-bottom.ativos-minimizado,
+.vh-grid-bottom.hist-minimizado {
   grid-template-columns: 1fr;
+}
+
+.vh-grid-bottom.ativos-minimizado.hist-minimizado {
+  grid-template-columns: 1fr 1fr;
 }
 
 /* Chips detalhados de paradas + ciclo líquido na tabela de Ciclos Fechados no Turno */
