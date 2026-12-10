@@ -1890,8 +1890,9 @@
       '    <img class="vh-cockpit-thumb" src="' + spriteFoco + '" alt="' + esc(modeloTitulo) + '">',
       '    <div>',
       '      <div class="vh-cockpit-title-row">',
+      '        ' + renderizarPlacaFrota(vObj.numero, { trator: ehTr, tamanho: 'xl', prefixo: ehTr ? 'TRATOR T8' : 'FROTA' }),
       '        <span class="vh-cockpit-live-tag">' + (vObj.offline ? '🔌 OFFLINE' : '🟢 TELEMETRIA VIVA') + '</span>',
-      '        <strong>' + esc(modeloTitulo) + '</strong>',
+      '        <strong>' + esc(ehTr ? 'New Holland T8 · TMA CVX-22500' : 'Scania P420 6x4 · Rodotrem 9 Eixos Fibra') + '</strong>',
       (!ehTr ? '        <span class="vh-tag destaque">Ciclo #' + esc(vObj.cicloNumero || 1) + '</span>' : ''),
       '      </div>',
       '      <div class="vh-cockpit-sub">' + esc(faseRotulo) + ' · 📍 ' + esc(ehTr ? (vObj.local || 'Campo') : (vObj.fundoDestino || vObj.localAtual || 'Circuito Base 14')) + '</div>',
@@ -1933,6 +1934,19 @@
     ].join('');
   }
 
+  function renderizarPlacaFrota(numero, opcoes) {
+    var opt = opcoes && typeof opcoes === 'object' ? opcoes : {};
+    var ehTrator = !!opt.trator;
+    var tam = opt.tamanho ? (' tam-' + opt.tamanho) : '';
+    var cicloHtml = opt.ciclo ? '<span class="vh-plate-cycle">#' + esc(opt.ciclo) + '</span>' : '';
+    var pref = opt.prefixo !== undefined ? opt.prefixo : (ehTrator ? 'T8' : '');
+    return '<span class="vh-fleet-plate' + (ehTrator ? ' trator' : '') + tam + '">' +
+      (pref ? '<span class="vh-plate-pref">' + esc(pref) + '</span>' : '') +
+      '<strong class="vh-plate-num">' + esc(numero) + '</strong>' +
+      cicloHtml +
+      '</span>';
+  }
+
   function renderizarHudBubble(c, compacto) {
     var pt = inferirTelemetriaPowertrain(c, false);
     var velTxt = c.velocidade > 0
@@ -1945,7 +1959,7 @@
       renderizarAlertaManutencaoTopo(c),
       '<div class="vh-hud-bubble fase-' + esc(c.fase) + (c.alertaManutencaoForaUsina ? ' manut-alerta' : '') + (compacto ? ' compact' : '') + '">',
       '  <div class="vh-hud-top">',
-      '    <span class="vh-hud-frota">Frota ' + esc(c.numero) + ' · #' + esc(c.cicloNumero || 1) + '</span>',
+      '    <span class="vh-hud-frota">' + renderizarPlacaFrota(c.numero, { ciclo: c.cicloNumero || 1, tamanho: compacto ? 'md' : 'lg' }) + '</span>',
       '    <span class="vh-hud-vel' + (c.alertaVelocidade ? ' vel-alerta' : '') + '">' + esc(velTxt) + '</span>',
       '  </div>',
       (gearPill ? '  <div class="vh-hud-powertrain-row">' + gearPill + '</div>' : ''),
@@ -2041,6 +2055,7 @@
           '<div class="vh-hud-slot"></div>',
           '<span class="vh-hud-stem" aria-hidden="true"></span>',
           '  <div class="vh-truck-sprite-wrap">',
+          '    <span class="vh-sprite-plate">' + esc(cam.numero) + '</span>',
           '    <span class="vh-target-ring" aria-hidden="true"></span>',
           '    <span class="vh-headlight" aria-hidden="true"></span>',
           '    <span class="vh-roof-leds" aria-hidden="true"></span>',
@@ -2116,7 +2131,7 @@
     return [
       '<div class="' + clsCard + '" data-eq="' + esc(c.idEquipamento || c.numero) + '" data-frota-num="' + esc(c.numero) + '" title="Clique para inspecionar telemetria no Cockpit 3D">',
       '  <div class="vh-hud-top" style="width:100%">',
-      '    <span class="vh-hud-frota">Frota ' + esc(c.numero) + '</span>',
+      '    <span class="vh-hud-frota">' + renderizarPlacaFrota(c.numero, { tamanho: 'md' }) + '</span>',
       '    <span class="vh-hud-vel">' + esc(tempoU) + '</span>',
       '  </div>',
       '  ' + renderizarMotoristaPill(c.operador, true),
@@ -2249,7 +2264,7 @@
         '<div class="vh-load-popup manut-externa" data-eq="' + esc(c.idEquipamento || c.numero) + '" role="alert" title="Clique para focar a frota em manutenção no mapa">',
         '  <div class="vh-load-crono">🚨 ' + esc(TrackerMod.formatarCronometro(msM)) + '</div>',
         '  <div class="vh-load-info">',
-        '    <div class="vh-load-title">🚨 ALERTA MANUTENÇÃO FORA DA USINA — Frota ' + esc(c.numero) + '</div>',
+        '    <div class="vh-load-title">🚨 ALERTA MANUTENÇÃO FORA DA USINA ' + renderizarPlacaFrota(c.numero, { tamanho: 'md' }) + '</div>',
         '    ' + renderizarMotoristaPill(c.operador, true),
         '    <div class="vh-load-meta">🔧 ' + esc(apM.rotulo || c.operacao || '986 - Equip. em Manutenção') + ' · 📍 ' + esc(localM) + (c.offline ? ' · 🔌 Offline' : '') + '</div>',
         '  </div>',
@@ -2263,7 +2278,7 @@
         '<div class="vh-load-popup manut-externa" data-eq="' + esc(t.id || t.numero) + '" role="alert" title="Clique para focar o Trator em manutenção no mapa">',
         '  <div class="vh-load-crono">🚨 ' + esc(t.numero) + '</div>',
         '  <div class="vh-load-info">',
-        '    <div class="vh-load-title">🚨 ALERTA MANUTENÇÃO FORA DA USINA — Trator ' + esc(t.numero) + '</div>',
+        '    <div class="vh-load-title">🚨 ALERTA MANUTENÇÃO FORA DA USINA ' + renderizarPlacaFrota(t.numero, { trator: true, tamanho: 'md' }) + '</div>',
         '    ' + renderizarMotoristaPill(t.operador, true),
         '    <div class="vh-load-meta">🔧 ' + esc(apT.rotulo || t.operacao || 'Equipamento em Manutenção') + ' · 📍 ' + esc(t.local || 'Campo') + (t.offline ? ' · 🔌 Offline' : '') + '</div>',
         '  </div>',
@@ -2279,7 +2294,7 @@
         '<div class="vh-load-popup' + (alerta ? ' alerta' : '') + '">',
         '  <div class="vh-load-crono">' + esc(TrackerMod.formatarCronometro(ms)) + '</div>',
         '  <div class="vh-load-info">',
-        '    <div class="vh-load-title">🧪 CARREGANDO NA BASE FUNDO 14 — Frota ' + esc(c.numero) + (alerta ? ' · ⚠️ EXCEDEU 40 MIN' : '') + '</div>',
+        '    <div class="vh-load-title">🧪 CARREGANDO NA BASE FUNDO 14 ' + renderizarPlacaFrota(c.numero, { tamanho: 'md' }) + (alerta ? ' · ⚠️ EXCEDEU 40 MIN' : '') + '</div>',
         '    ' + renderizarMotoristaPill(c.operador, true),
         '    <div class="vh-load-meta">' + esc(c.operacao || '800 - CARREG.VINHACA') + ' · Tanque: ' + calcularNivelTanque(c) + '%</div>',
         '    <div class="vh-load-bar"><div class="vh-load-bar-fill" style="width:' + pct.toFixed(1) + '%"></div></div>',
@@ -2297,7 +2312,7 @@
         '<div class="vh-load-popup posto' + (c.alertaPosto ? ' alerta' : '') + '">',
         '  <div class="vh-load-crono">' + esc(TrackerMod.formatarCronometro(msP)) + '</div>',
         '  <div class="vh-load-info">',
-        '    <div class="vh-load-title">' + esc(titP) + ' NA USINA — Frota ' + esc(c.numero) + (c.alertaPosto ? ' · ⚠️ EXCEDEU ' + limP + ' MIN' : '') + '</div>',
+        '    <div class="vh-load-title">' + esc(titP) + ' NA USINA ' + renderizarPlacaFrota(c.numero, { tamanho: 'md' }) + (c.alertaPosto ? ' · ⚠️ EXCEDEU ' + limP + ' MIN' : '') + '</div>',
         '    ' + renderizarMotoristaPill(c.operador, true),
         '    <div class="vh-load-meta">' + esc(c.operacao || titP) + ' · Limite FLOW: ' + limP + ' min</div>',
         '    <div class="vh-load-bar"><div class="vh-load-bar-fill" style="width:' + pctP.toFixed(1) + '%"></div></div>',
@@ -2314,7 +2329,7 @@
         '<div class="vh-load-popup lavagem' + (c.alertaLavagem ? ' alerta' : '') + '">',
         '  <div class="vh-load-crono">🚿 ' + esc(TrackerMod.formatarCronometro(msL)) + '</div>',
         '  <div class="vh-load-info">',
-        '    <div class="vh-load-title">🚿 LAVADOR DA USINA (929) — Frota ' + esc(c.numero) + (c.alertaLavagem ? ' · ⚠️ EXCEDEU ' + limL + ' MIN' : '') + '</div>',
+        '    <div class="vh-load-title">🚿 LAVADOR DA USINA (929) ' + renderizarPlacaFrota(c.numero, { tamanho: 'md' }) + (c.alertaLavagem ? ' · ⚠️ EXCEDEU ' + limL + ' MIN' : '') + '</div>',
         '    ' + renderizarMotoristaPill(c.operador, true),
         '    <div class="vh-load-meta">' + esc(c.operacao || '929 - LAVAGEM') + ' · Limite SGPA: ' + limL + ' min</div>',
         '    <div class="vh-load-bar"><div class="vh-load-bar-fill" style="width:' + pctL.toFixed(1) + '%"></div></div>',
@@ -2406,7 +2421,8 @@
             '  <path d="M40 28 L30 14 M40 28 L52 16 M40 28 L56 32 M40 28 L26 36 M40 28 L42 10" stroke="#fbbf24" stroke-width="2.6" stroke-linecap="round" class="vh-spark-burst"/>',
             '  <circle cx="40" cy="28" r="5" fill="#fef08a" class="vh-spark-core"/>',
             '</svg>',
-            '<div class="vh-station-truck-slot vh-oficina-truck-slot' + (cOf.offline ? ' offline' : '') + '" data-eq="' + esc(cOf.idEquipamento || cOf.numero) + '" title="Caminhão em manutenção dentro da Oficina Mecânica da Usina">',
+            '<div class="vh-station-truck-slot vh-oficina-truck-slot' + (cOf.offline ? ' offline' : '') + '" data-eq="' + esc(cOf.idEquipamento || cOf.numero) + '" data-frota-num="' + esc(cOf.numero) + '" title="Caminhão em manutenção dentro da Oficina Mecânica da Usina">',
+            '  <span class="vh-sprite-plate bay">' + esc(cOf.numero) + '</span>',
             '  <img class="vh-truck-img-raw" src="assets/vinhaca/scania-9eixos.webp" alt="Scania Branco na Oficina da Usina ' + esc(cOf.numero) + '">',
             '</div>'
           ].join('');
@@ -2457,7 +2473,8 @@
             '  <circle cx="88" cy="80" r="8" fill="rgba(186,230,253,0.72)" class="vh-foam-bubble b2"/>',
             '  <circle cx="120" cy="78" r="6.5" fill="rgba(224,242,254,0.75)" class="vh-foam-bubble b3"/>',
             '</svg>',
-            '<div class="vh-station-truck-slot vh-lavador-truck-slot' + (cLav.offline ? ' offline' : '') + '" data-eq="' + esc(cLav.idEquipamento || cLav.numero) + '" title="Caminhão em lavagem dentro do Lavador da Usina">',
+            '<div class="vh-station-truck-slot vh-lavador-truck-slot' + (cLav.offline ? ' offline' : '') + '" data-eq="' + esc(cLav.idEquipamento || cLav.numero) + '" data-frota-num="' + esc(cLav.numero) + '" title="Caminhão em lavagem dentro do Lavador da Usina">',
+            '  <span class="vh-sprite-plate bay">' + esc(cLav.numero) + '</span>',
             '  <img class="vh-truck-img-raw" src="assets/vinhaca/scania-9eixos.webp" alt="Scania Branco no Lavador da Usina ' + esc(cLav.numero) + '">',
             '</div>'
           ].join('');
@@ -2510,7 +2527,8 @@
           '  <path d="M8 12 C28 52, 58 52, 82 28" stroke="#1e293b" stroke-width="8" stroke-linecap="round"/>',
           '  <path d="M8 12 C28 52, 58 52, 82 28" stroke="' + corFluxo + '" stroke-width="4" stroke-linecap="round" class="vh-hose-flow"/>',
           '</svg>',
-          '<div class="vh-posto-truck-slot' + (cP.offline ? ' offline' : '') + '" data-eq="' + esc(cP.idEquipamento || cP.numero) + '" title="Caminhão no Posto de Combustível / Lubrificação">',
+          '<div class="vh-posto-truck-slot' + (cP.offline ? ' offline' : '') + '" data-eq="' + esc(cP.idEquipamento || cP.numero) + '" data-frota-num="' + esc(cP.numero) + '" title="Caminhão no Posto de Combustível / Lubrificação">',
+          '  <span class="vh-sprite-plate bay">' + esc(cP.numero) + '</span>',
           '  <img class="vh-truck-img-raw" src="assets/vinhaca/scania-9eixos.webp" alt="Scania Branco no Posto da Usina ' + esc(cP.numero) + '">',
           '</div>'
         ].join('');
@@ -2671,9 +2689,9 @@
               ? '🔌 Offline · Chave Geral' + (c.atrasoSeg >= 60 ? ' (' + TrackerMod.formatarMin(c.atrasoSeg * 1000) + ')' : '')
               : '';
             return [
-              '<div class="vh-usina-truck-card cidade-card' + (c.offline ? ' offline' : '') + '" data-eq="' + esc(c.idEquipamento || c.numero) + '" title="Clique para focar no mapa">',
+              '<div class="vh-usina-truck-card cidade-card' + (c.offline ? ' offline' : '') + '" data-eq="' + esc(c.idEquipamento || c.numero) + '" data-frota-num="' + esc(c.numero) + '" title="Clique para focar no mapa">',
               '  <div class="vh-hud-top" style="width:100%">',
-              '    <span class="vh-hud-frota">Frota ' + esc(c.numero) + '</span>',
+              '    <span class="vh-hud-frota">' + renderizarPlacaFrota(c.numero, { tamanho: 'md' }) + '</span>',
               '    <span class="vh-hud-vel">' + esc(tempoCid) + '</span>',
               '  </div>',
               '  ' + renderizarMotoristaPill(c.operador, true),
@@ -2690,9 +2708,9 @@
               ? '🔌 Offline' + (t.atrasoSeg >= 60 ? ' (' + TrackerMod.formatarMin(t.atrasoSeg * 1000) + ')' : '')
               : '';
             return [
-              '<div class="vh-usina-truck-card cidade-card' + (t.offline ? ' offline' : '') + '" data-eq="' + esc(t.id || t.numero) + '" title="Clique para focar no mapa">',
+              '<div class="vh-usina-truck-card cidade-card' + (t.offline ? ' offline' : '') + '" data-eq="' + esc(t.id || t.numero) + '" data-frota-num="' + esc(t.numero) + '" title="Clique para focar no mapa">',
               '  <div class="vh-hud-top" style="width:100%">',
-              '    <span class="vh-hud-frota">🚜 Trator ' + esc(t.numero) + '</span>',
+              '    <span class="vh-hud-frota">' + renderizarPlacaFrota(t.numero, { trator: true, tamanho: 'md' }) + '</span>',
               '    <span class="vh-hud-vel">🏙️ Cidade</span>',
               '  </div>',
               '  ' + renderizarMotoristaPill(t.operador, true),
@@ -2736,7 +2754,8 @@
           '  <ellipse cx="24" cy="86" rx="10" ry="4" fill="#fbbf24" class="vh-pour-splash"/>',
           '  <ellipse cx="48" cy="90" rx="10" ry="4" fill="#fcd34d" class="vh-pour-splash"/>',
           '</svg>',
-          '<div class="vh-bay-truck-slot" data-eq="' + esc(cBay.idEquipamento || cBay.numero) + '" title="Caminhão carregando dentro da Base Fundo 14">',
+          '<div class="vh-bay-truck-slot" data-eq="' + esc(cBay.idEquipamento || cBay.numero) + '" data-frota-num="' + esc(cBay.numero) + '" title="Caminhão carregando dentro da Base Fundo 14">',
+          '  <span class="vh-sprite-plate bay">' + esc(cBay.numero) + '</span>',
           '  <img class="vh-truck-img-raw" src="assets/vinhaca/scania-9eixos.webp" alt="Scania Branco Carregando na Base Fundo 14">',
           '  <div class="vh-tank-meter"><div class="vh-tank-fill" style="width:' + nivelBay + '%"></div></div>',
           '</div>'
@@ -2885,7 +2904,7 @@
           return '<div class="' + cls + '" data-eq="' + esc(t.id || t.numero) + '" data-frota-num="' + esc(t.numero) + '" title="Clique para inspecionar Trator ' + esc(t.numero) + ' no Cockpit 3D">' +
             (t.alertaManutencaoForaUsina ? renderizarAlertaManutencaoTopo(t) : '') +
             '<div class="vh-t8-row">' +
-            '<b>🚜 Trator ' + esc(t.numero) + '</b>' +
+            renderizarPlacaFrota(t.numero, { trator: true, tamanho: 'md' }) +
             '<span class="vh-t8-rpm">' + esc(telTrTxt) + '</span>' +
             (t.operador ? '<span class="vh-t8-op">🧑‍✈️ ' + esc(t.operador) + '</span>' : '') +
             '<span>' + esc(t.local || 'Campo') + '</span>' +
@@ -2921,7 +2940,7 @@
           '<div class="' + clsRocaCard + '" data-eq="' + esc(c.idEquipamento || c.numero) + '" data-frota-num="' + esc(c.numero) + '" title="Clique para inspecionar telemetria no Cockpit 3D">',
           renderizarAlertaManutencaoTopo(c),
           '  <div class="vh-hud-top" style="width:100%">',
-          '    <span class="vh-hud-frota">Frota ' + esc(c.numero) + '</span>',
+          '    <span class="vh-hud-frota">' + renderizarPlacaFrota(c.numero, { tamanho: 'md' }) + '</span>',
           '    <span class="vh-hud-vel">' + esc(tempoR) + '</span>',
           '  </div>',
           '  ' + renderizarMotoristaPill(c.operador, true),
@@ -3015,7 +3034,7 @@
             : '<span class="vh-table-driver vazio">Sem motorista</span>';
           var rowCls = c.alertaManutencaoForaUsina ? ' class="vh-row-manut-alerta"' : (naCidade ? ' class="vh-row-cidade"' : '');
           return '<tr' + rowCls + '>' +
-            '<td><b>' + esc(c.numero) + '</b> #' + esc(c.cicloNumero || 1) + '</td>' +
+            '<td>' + renderizarPlacaFrota(c.numero, { ciclo: c.cicloNumero || 1, tamanho: 'sm' }) + '</td>' +
             '<td>' + drvCell + '</td>' +
             '<td>' + esc((c.metaFase && c.metaFase.icone ? c.metaFase.icone + ' ' : '') + (c.metaFase ? c.metaFase.curto : c.fase)) + '</td>' +
             '<td>' + esc(apontTxt) + '</td>' +
@@ -3068,7 +3087,7 @@
             ? 'Ciclo líquido (sem paradas): ' + TrackerMod.formatarMin(liquidoMs) + ' · Bruto: ' + TrackerMod.formatarMin(brutoMs) + ' · Descontado: ' + TrackerMod.formatarMin(totalParadasMs)
             : 'Ciclo completo sem paradas registradas';
           return '<tr>' +
-            '<td><b>' + esc(h.numero) + '</b></td>' +
+            '<td>' + renderizarPlacaFrota(h.numero, { tamanho: 'sm' }) + '</td>' +
             '<td>' + hDrv + '</td>' +
             '<td>#' + esc(h.cicloNumero) + '</td>' +
             '<td>' + esc(TrackerMod.formatarMin(t.carregando)) + '</td>' +
