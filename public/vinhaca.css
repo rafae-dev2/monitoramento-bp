@@ -4177,16 +4177,19 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 
-/* Callout flutuante de vidro escuro ancorado acima do caminhão na rodovia e nas baias 3D */
+/* Callout flutuante de vidro escuro ancorado acima do caminhão na rodovia e nas baias 3D.
+   IMPORTANTE: slots de baia/estação DEVEM manter position: absolute (que já cria contexto
+   de posicionamento para .vh-sprite-plate) — nunca sobrescrever com position: relative! */
 .vh-bay-truck-slot,
 .vh-station-truck-slot,
-.vh-posto-truck-slot {
-  position: relative;
+.vh-posto-truck-slot,
+.vh-cidade-truck-slot {
+  position: absolute;
 }
 
 .vh-sprite-plate {
   position: absolute;
-  top: -13px;
+  top: -10px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 7;
@@ -4238,9 +4241,13 @@
 }
 
 .vh-sprite-plate.bay {
-  top: -16px;
-  font-size: 13.5px;
-  padding: 2px 10px 2px 8px;
+  top: -22px;
+  font-size: 12.5px;
+  padding: 2px 9px 2px 7px;
+}
+
+.vh-truck-actor .vh-hud-slot {
+  margin-bottom: 10px;
 }
 
 .vh-truck-actor.foco-cockpit .vh-sprite-plate {
@@ -4299,8 +4306,262 @@
   .vh-fleet-plate.tam-md { font-size: 12.5px; padding: 2px 6px 2px 8px; }
   .vh-fleet-plate.tam-lg { font-size: 14px; padding: 2px 7px 2px 9px; }
   .vh-fleet-plate.tam-xl { font-size: 16.5px; padding: 4px 10px 4px 12px; }
-  .vh-sprite-plate { font-size: 11.5px; padding: 1px 7px 1px 6px; top: -10px; }
+  .vh-sprite-plate { font-size: 11.5px; padding: 1px 7px 1px 6px; top: -8px; }
+  .vh-sprite-plate.bay { top: -19px; font-size: 11px; }
 }
+
+/* ==========================================================================
+   PALCOS DIORAMA 3D TRAVADOS POR ASPECT-RATIO (ANCHOR PRECISION 320px → 4K)
+   Garante que caminhões, jatos de carregamento, água, mangueira e faíscas
+   permaneçam 100% dentro das baias em celular, tablet, PC e TV tela cheia.
+   ========================================================================== */
+.vh-diorama-stage {
+  position: relative;
+  width: 100%;
+  margin: 0 auto;
+  flex-shrink: 0;
+  line-height: 0;
+}
+
+.vh-diorama-stage > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.vh-diorama-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.vh-diorama-overlay .vh-bay-truck-slot,
+.vh-diorama-overlay .vh-station-truck-slot,
+.vh-diorama-overlay .vh-posto-truck-slot,
+.vh-diorama-overlay .vh-cidade-truck-slot {
+  position: absolute;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: pointer;
+}
+
+.vh-diorama-overlay .vh-truck-img-raw {
+  width: 100%;
+  max-height: none;
+  height: auto;
+  display: block;
+}
+
+/* 1. Usina Açúcar e Etanol (800×435) — chaminés alinhadas em qualquer tela */
+.vh-stage-usina {
+  max-width: 310px;
+  aspect-ratio: 800 / 435;
+}
+
+.vh-stage-usina .vh-steam { top: 2%; }
+.vh-stage-usina .vh-steam.s1 { left: 32%; }
+.vh-stage-usina .vh-steam.s2 { left: 37%; }
+.vh-stage-usina .vh-steam.s3 { left: 34.5%; }
+
+/* 2. Base Fundo 14 — Carregamento (720×508) */
+.vh-bay-scene {
+  min-height: 0;
+  padding: 6px 0 2px;
+  align-items: center;
+  justify-content: center;
+}
+
+.vh-stage-base14 {
+  max-width: 320px;
+  aspect-ratio: 720 / 508;
+}
+
+.vh-stage-base14 .vh-bay-truck-slot {
+  left: 34%;
+  right: auto;
+  width: 58%;
+  bottom: 11%;
+  z-index: 5;
+}
+
+.vh-stage-base14 .vh-tank-meter {
+  width: 84%;
+  margin-top: 2px;
+}
+
+.vh-stage-base14 .vh-pour-fx {
+  left: 41%;
+  top: 41%;
+  width: 34%;
+  height: 28%;
+  z-index: 6;
+}
+
+.vh-stage-base14 .vh-bay-truck-slot .vh-sprite-plate.bay {
+  left: 82%;
+  top: -19px;
+  z-index: 8;
+}
+
+.vh-stage-base14 .vh-tank-vapor {
+  bottom: 35%;
+}
+
+.vh-stage-base14 .vh-tank-vapor.v1 { left: 45%; }
+.vh-stage-base14 .vh-tank-vapor.v2 { left: 66%; }
+
+/* 3. Oficina Mecânica da Usina — 986 (680×527) */
+.vh-station-scene,
+.vh-posto-scene {
+  min-height: 204px;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 6px;
+}
+
+.vh-stage-oficina {
+  max-width: 276px;
+  aspect-ratio: 680 / 527;
+}
+
+.vh-stage-oficina .vh-oficina-truck-slot {
+  left: 19%;
+  right: auto;
+  width: 64%;
+  bottom: 18%;
+  z-index: 5;
+}
+
+.vh-stage-oficina .vh-oficina-beacon {
+  top: 48%;
+  left: 74%;
+  width: 12px;
+  height: 12px;
+}
+
+.vh-stage-oficina .vh-oficina-spark-fx {
+  left: 52%;
+  bottom: 24%;
+  width: 20%;
+  height: 20%;
+}
+
+/* 4. Lavador da Usina — 929 (680×502) */
+.vh-stage-lavador {
+  max-width: 292px;
+  aspect-ratio: 680 / 502;
+}
+
+.vh-stage-lavador .vh-lavador-truck-slot {
+  left: 14%;
+  right: auto;
+  width: 62%;
+  bottom: 29%;
+  z-index: 5;
+}
+
+.vh-stage-lavador .vh-lavador-truck-slot .vh-sprite-plate.bay {
+  left: 82%;
+  top: -18px;
+  z-index: 8;
+}
+
+.vh-stage-lavador .vh-wash-spray-fx {
+  left: 15%;
+  top: 20%;
+  bottom: auto;
+  width: 44%;
+  height: 43%;
+}
+
+/* 5. Posto de Combustível & Lubrificação — 901/906 (680×480) */
+.vh-stage-posto {
+  max-width: 304px;
+  aspect-ratio: 680 / 480;
+}
+
+.vh-stage-posto .vh-posto-truck-slot {
+  left: 26%;
+  right: auto;
+  width: 64%;
+  bottom: 17%;
+  z-index: 5;
+}
+
+.vh-stage-posto .vh-fuel-hose-fx {
+  left: 36%;
+  bottom: 20%;
+  width: 31%;
+  height: 22%;
+}
+
+/* 6. Cidade — Oficina Externa / Terceiros — 948 (760×525) */
+.vh-stage-cidade {
+  max-width: 380px;
+  aspect-ratio: 760 / 525;
+}
+
+.vh-stage-cidade .vh-cidade-truck-slot {
+  left: 26%;
+  right: auto;
+  width: 48%;
+  bottom: 34%;
+  z-index: 5;
+}
+
+.vh-stage-cidade .vh-cidade-beacon {
+  top: 43%;
+  left: 65%;
+  width: 12px;
+  height: 12px;
+}
+
+.vh-stage-cidade .vh-cidade-spark-fx {
+  left: 47%;
+  bottom: 35%;
+  width: 18%;
+  height: 18%;
+}
+
+/* Ajuste fino do giroflex no teto do trator T8 na Roça */
+.vh-unload-visual .vh-beacon-glow {
+  bottom: 54px;
+  right: 35%;
+}
+
+/* Escala responsiva dos palcos 3D para TV Widescreen / Tela Cheia */
+@media (min-width: 1680px) {
+  .vh-stage-base14 { max-width: 356px; }
+  .vh-stage-oficina { max-width: 312px; }
+  .vh-stage-lavador { max-width: 326px; }
+  .vh-stage-posto { max-width: 340px; }
+  .vh-stage-cidade { max-width: 430px; }
+}
+
+#vinhaca-overlay.modo-tv .vh-stage-base14,
+#vinhaca-overlay.em-tela-cheia .vh-stage-base14 {
+  max-width: 298px;
+}
+
+#vinhaca-overlay.modo-tv .vh-stage-usina,
+#vinhaca-overlay.em-tela-cheia .vh-stage-usina {
+  max-width: 274px;
+}
+
+@media (max-width: 720px) {
+  .vh-stage-base14 { max-width: 310px; }
+  .vh-stage-oficina { max-width: 268px; }
+  .vh-stage-lavador { max-width: 280px; }
+  .vh-stage-posto { max-width: 290px; }
+  .vh-stage-cidade { max-width: 326px; }
+}
+
 
 
 
