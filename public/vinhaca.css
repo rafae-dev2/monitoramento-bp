@@ -4565,3 +4565,437 @@
 
 
 
+
+/* ==================== SUPERVISÃO POR TURNO, PARADAS COM FUNDO, PASSOS & PDF ==================== */
+.vh-brand-logo {
+  height: 30px;
+  width: auto;
+  border-radius: 6px;
+  background: #0b1a2b;
+  padding: 2px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  object-fit: contain;
+}
+
+.vh-db-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.85);
+  color: #cbd5e1;
+  white-space: nowrap;
+}
+
+.vh-db-pill.ok {
+  border-color: rgba(16, 185, 129, 0.55);
+  background: rgba(6, 78, 59, 0.45);
+  color: #a7f3d0;
+}
+
+.vh-db-pill.warn {
+  border-color: rgba(245, 158, 11, 0.55);
+  background: rgba(120, 53, 15, 0.45);
+  color: #fde68a;
+}
+
+.vh-btn-pdf {
+  background: linear-gradient(135deg, #006c30, #059669) !important;
+  border-color: rgba(52, 211, 153, 0.65) !important;
+  color: #ffffff !important;
+  font-weight: 800 !important;
+}
+
+.vh-btn-pdf:hover {
+  filter: brightness(1.1);
+}
+
+.vh-btn-pdf.sm {
+  padding: 5px 11px;
+  font-size: 11.5px;
+}
+
+.vh-supervisao-bar {
+  border-radius: 15px;
+  background: rgba(11, 21, 36, 0.94);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vh-sup-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vh-sup-label {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #f8fafc;
+  margin-right: 4px;
+}
+
+.vh-sup-date {
+  background: rgba(15, 23, 42, 0.95);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 8px;
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.vh-sup-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  flex: 1;
+}
+
+.vh-sup-pill {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(30, 41, 59, 0.72);
+  color: #cbd5e1;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.vh-sup-pill.ativo {
+  background: rgba(0, 108, 48, 0.88);
+  border-color: #34d399;
+  color: #ffffff;
+}
+
+.vh-turno-resumo-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.vh-turno-card {
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  padding: 9px 12px;
+  cursor: pointer;
+  transition: border-color 0.16s ease, transform 0.16s ease;
+}
+
+.vh-turno-card:hover,
+.vh-turno-card.ativo {
+  border-color: rgba(52, 211, 153, 0.65);
+  transform: translateY(-1px);
+}
+
+.vh-turno-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.vh-turno-card-head strong {
+  color: #f8fafc;
+  font-size: 13px;
+}
+
+.vh-turno-card-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.vh-turno-card-kpis small {
+  display: block;
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+.vh-turno-card-kpis b {
+  font-size: 12.5px;
+  color: #f8fafc;
+}
+
+.vh-turno-card-kpis b.warn { color: #fbbf24; }
+.vh-turno-card-kpis b.danger { color: #f87171; }
+
+.vh-supervisao-panel {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 12px;
+}
+
+.vh-stop-fundo {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #e2e8f0;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.vh-bruto-sub {
+  font-size: 10px;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.vh-turno-badge {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 800;
+  background: rgba(30, 41, 59, 0.9);
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+}
+
+.vh-turno-badge.t1 { border-color: rgba(56, 189, 248, 0.55); color: #7dd3fc; }
+.vh-turno-badge.t2 { border-color: rgba(251, 191, 36, 0.55); color: #fde68a; }
+.vh-turno-badge.t3 { border-color: rgba(168, 85, 247, 0.55); color: #d8b4fe; }
+
+.vh-inc-badge {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: rgba(180, 83, 9, 0.32);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+}
+
+.vh-step-btn {
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  background: rgba(15, 23, 42, 0.85);
+  color: #bae6fd;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.vh-step-btn:hover {
+  background: rgba(14, 116, 144, 0.45);
+  color: #ffffff;
+}
+
+/* Modais (Passos Cronológicos & Relatório PDF) */
+.vh-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  background: rgba(3, 8, 18, 0.78);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.vh-modal-backdrop.hide {
+  display: none !important;
+}
+
+.vh-modal-box {
+  width: min(760px, 100%);
+  max-height: 86vh;
+  border-radius: 16px;
+  background: #0b1628;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.vh-modal-head {
+  padding: 12px 16px;
+  background: #091322;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.vh-modal-head h3 {
+  margin: 0;
+  font-size: 15px;
+  color: #f8fafc;
+}
+
+.vh-modal-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.vh-modal-brand img {
+  height: 36px;
+  width: auto;
+  border-radius: 6px;
+  background: #0b1a2b;
+  padding: 3px 6px;
+}
+
+.vh-modal-brand small {
+  display: block;
+  color: #94a3b8;
+  font-size: 11px;
+  margin-top: 2px;
+}
+
+.vh-modal-body {
+  padding: 14px 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vh-steps-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vh-step-item {
+  display: grid;
+  grid-template-columns: 98px 1fr;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.85);
+  border-left: 4px solid #10b981;
+}
+
+.vh-step-item.parada {
+  border-left-color: #ef4444;
+  background: rgba(69, 10, 10, 0.35);
+}
+
+.vh-step-time {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
+.vh-step-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #f8fafc;
+}
+
+.vh-step-meta {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: #cbd5e1;
+}
+
+.vh-pdf-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.vh-pdf-form-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+  color: #cbd5e1;
+  font-weight: 700;
+}
+
+.vh-pdf-form-grid input[type="date"],
+.vh-pdf-form-grid select {
+  background: #0f172a;
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 8px;
+  padding: 7px 9px;
+  font-size: 12.5px;
+}
+
+.vh-pdf-form-grid .vh-pdf-check {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.vh-pdf-preview {
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  color: #e2e8f0;
+  font-size: 12px;
+}
+
+.vh-pdf-prev-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.vh-pdf-prev-grid div {
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: rgba(30, 41, 59, 0.65);
+}
+
+.vh-pdf-prev-grid span {
+  display: block;
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+
+.vh-pdf-prev-grid strong {
+  font-size: 14px;
+  color: #f8fafc;
+}
+
+.vh-pdf-prev-note {
+  margin: 0;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.vh-pdf-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+@media (max-width: 1024px) {
+  .vh-turno-resumo-grid,
+  .vh-supervisao-panel,
+  .vh-pdf-form-grid,
+  .vh-pdf-prev-grid {
+    grid-template-columns: 1fr;
+  }
+}

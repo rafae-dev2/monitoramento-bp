@@ -18,6 +18,7 @@ import {
   raciocinarComGemini,
   gerarLocucaoInteligenteAlerta,
 } from '../lib/gemini-coa.mjs';
+import { operarVinhacaDb } from '../lib/vinhaca-db.mjs';
 
 const AUTH_API = process.env.AUTH_API || 'https://auth-api.saas-solinftec.com/auth-api-03/v2';
 const SGPA_API = process.env.SGPA_API || 'https://sgpa-api-br.saas-solinftec.com/slf03';
@@ -121,7 +122,7 @@ function rateLimited(ip) {
   const now = Date.now();
   const windowMs = 60_000;
   const arr = (hits.get(ip) || []).filter((t) => now - t < windowMs);
-  if (arr.length >= 40) {
+  if (arr.length >= 90) {
     hits.set(ip, arr);
     return true;
   }
@@ -1106,6 +1107,26 @@ export default async function handler(req, ctx) {
     return new Response(JSON.stringify({ ok: false, erro: 'método não permitido' }), { status: 405, headers: JSON_HEADERS });
   }
 
+  // GET / POST ?acao=vinhaca_db → persistência real de ciclos, paradas com fundo, passos cronológicos e relatório de supervisão
+  if (acao === 'vinhaca_db') {
+    if (req.method === 'GET') {
+      const resVh = await operarVinhacaDb('GET', url.searchParams, null);
+      return new Response(JSON.stringify(resVh.body), { status: resVh.status, headers: JSON_HEADERS });
+    }
+    if (req.method === 'POST') {
+      const lido = await lerJsonLimitado(req, 120_000);
+      if (!lido.ok) {
+        return new Response(JSON.stringify({ ok: false, erro: lido.status === 413 ? 'lote de telemetria da vinhaça excede o limite de 120 KB' : lido.erro }), {
+          status: lido.status,
+          headers: JSON_HEADERS,
+        });
+      }
+      const resVh = await operarVinhacaDb('POST', url.searchParams, lido.corpo);
+      return new Response(JSON.stringify(resVh.body), { status: resVh.status, headers: JSON_HEADERS });
+    }
+    return new Response(JSON.stringify({ ok: false, erro: 'método não permitido' }), { status: 405, headers: JSON_HEADERS });
+  }
+
   const force = url.searchParams.get('fresh') === '1';
 
   try {
@@ -1165,5 +1186,5 @@ export default async function handler(req, ctx) {
 }
 
 export const config = {
-  rateLimit: { action: 'rate_limit', aggregateBy: 'ip', windowSize: 60, windowLimit: 45 },
+  rateLimit: { action: 'rate_limit', aggregateBy: 'ip', windowSize: 60, windowLimit: 100 },
 };

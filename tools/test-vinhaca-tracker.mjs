@@ -696,3 +696,113 @@ test('telemetria avançada do Cockpit 3D expõe RPM, estado de motor e coordenad
   assert.ok(tr32268 && tr32268.rpm >= 1700 && tr32268.pos, 'Trator T8 simulado deve expor RPM e posição GPS');
 });
 
+test('turnos operacionais T1/T2/T3 (America/Sao_Paulo) mantêm T3 contínuo através da meia-noite', () => {
+  const t1 = trackerMod.obterTurnoVinhaca(Date.parse('2026-12-14T10:30:00-03:00'));
+  const t2 = trackerMod.obterTurnoVinhaca(Date.parse('2026-12-14T18:45:00-03:00'));
+  const t3Antes = trackerMod.obterTurnoVinhaca(Date.parse('2026-12-14T23:30:00-03:00'));
+  const t3Depois = trackerMod.obterTurnoVinhaca(Date.parse('2026-12-15T02:15:00-03:00'));
+  assert.equal(t1.chave, '2026-12-14|T1');
+  assert.equal(t2.chave, '2026-12-14|T2');
+  assert.equal(t3Antes.chave, '2026-12-14|T3');
+  assert.equal(t3Depois.chave, '2026-12-14|T3', '02:15 BRT pertence ao mesmo dia operacional 2026-12-14|T3');
+});
+
+test('parada operacional na Base 14 (manut. 986) desconta do ciclo líquido sem inflar ag_carreg e registra fundo + passos cronológicos', () => {
+  const tracker = trackerMod.criarTracker({ persistir: false });
+  const t0 = Date.parse('2026-12-14T08:00:00-03:00');
+  const cam = (extra) => Object.assign({
+    id: 'VN-4610',
+    numero: '4610',
+    nome: '4610 - Scania Vinhaça',
+    grupoEquipamento: 'TRANSPORTE DE VINHAÇA',
+    operador: 'Marcos Oliveira',
+    velocidade: 0,
+    motor: true,
+    atraso: 5,
+  }, extra);
+  const tr = {
+    id: 'TR-32270', numero: '32270', nome: 'Trator 32270',
+    grupoEquipamento: 'APLICAÇÃO DE VINHAÇA', cdFazenda: '177', descFazenda: 'Fazenda Boa Esperança',
+    operacao: 'Aplicação Vinhaça', velocidade: 7, motor: true, lat: -21.548, lon: -51.098, atraso: 5,
+  };
+
+  // 1) Aguardando carregamento 5 min na Base 14
+  tracker.processarFrota([cam({ operacao: '908 - AGUARD CARREG.', cdFazenda: '14', lat: -21.48085, lon: -51.030309 }), tr], t0);
+  // 2) Quebra na Base 14 (986) por 15 min — fase permanece aguardando_carregamento mas desconta como parada!
+  tracker.processarFrota([cam({ operacao: '986 - EQUIP MANUT', cdFazenda: '14', lat: -21.48085, lon: -51.030309, motor: false }), tr], t0 + 5 * 60_000);
+  // 3) Carrega na Base 14 por 10 min
+  tracker.processarFrota([cam({ operacao: '800 - CARREG.VINHACA', cdFazenda: '14', lat: -21.4806231, lon: -51.0311769 }), tr], t0 + 20 * 60_000);
+  // 4) Ida carregado 12 min
+  tracker.processarFrota([cam({ operacao: '274 - TRANSPORTE DE VINHACA', cdFazenda: '177', descFazenda: 'Fazenda Boa Esperança', velocidade: 36, lat: -21.52, lon: -51.07 }), tr], t0 + 30 * 60_000);
+  // 5) Parada por chuva 10 min no Fundo 177 (Roça)
+  tracker.processarFrota([cam({ operacao: '902 - Chuva - HR', cdFazenda: '177', descFazenda: 'Fazenda Boa Esperança', velocidade: 0, motor: false, lat: -21.548, lon: -51.098 }), tr], t0 + 42 * 60_000);
+  // 6) Descarregando 15 min no Fundo 177
+  tracker.processarFrota([cam({ operacao: '275 - Descarregando Vinhaça', cdFazenda: '177', descFazenda: 'Fazenda Boa Esperança', velocidade: 0, lat: -21.548, lon: -51.098 }), tr], t0 + 52 * 60_000);
+  // 7) Volta vazio 10 min
+  tracker.processarFrota([cam({ operacao: '276 - Deslocamento Vazio', cdFazenda: '177', velocidade: 42, lat: -21.51, lon: -51.06 }), tr], t0 + 67 * 60_000);
+  // 8) Retorna à Base 14 -> fecha ciclo!
+  const res = tracker.processarFrota([cam({ operacao: '908 - AGUARD CARREG.', cdFazenda: '14', lat: -21.48085, lon: -51.030309 }), tr], t0 + 77 * 60_000);
+
+  assert.equal(res.fechadosAgora.length, 1);
+  const f = res.fechadosAgora[0];
+  // Produtivo: 5 (agCarreg) + 10 (carreg) + 12 (ida) + 15 (desc) + 10 (volta) = 52 min
+  // Paradas: 15 (manut Base 14) + 10 (chuva Fundo 177) = 25 min
+  // Bruto: 77 min
+  assert.equal(Math.round(f.tempos.aguardando_carregamento / 60_000), 5, 'parada 986 na Base 14 não pode inflar aguardando_carregamento');
+  assert.equal(Math.round(f.totalLiquidoMs / 60_000), 52, 'ciclo líquido deve descontar 15m Base 14 + 10m Fundo 177');
+  assert.equal(Math.round(f.totalParadasMs / 60_000), 25);
+  assert.equal(Math.round(f.totalBrutoMs / 60_000), 77);
+  assert.equal(f.totalMs, f.totalLiquidoMs);
+  const parBase = f.paradas.find((p) => p.tipo === 'manutencao');
+  const parChuva = f.paradas.find((p) => p.tipo === 'chuva');
+  assert.ok(parBase && /Base Fundo 14|Fundo 14/i.test(parBase.fundoRotulo), 'parada Base 14 deve trazer fundoRotulo');
+  assert.ok(parChuva && /177/.test(parChuva.fundoRotulo), 'parada na Roça deve trazer Fundo 177');
+  assert.ok(f.passos.length >= 6, 'deve gravar passos cronológicos de cada etapa');
+
+  // Relatório de supervisão e lote DB
+  const rel = tracker.gerarRelatorioSupervisao({ incluirPassos: true });
+  assert.equal(rel.kpisGerais.ciclosFechados, 1);
+  assert.equal(Math.round(rel.kpisGerais.mediaLiquidaMs / 60_000), 52);
+  assert.equal(rel.mediasPorTurno.length, 3);
+  assert.ok(rel.paradasPorFundo.some((pf) => /177/.test(pf.fundoRotulo)));
+  const lote = tracker.extrairLoteBanco();
+  assert.ok(lote.ciclos.length >= 1 && lote.passos.length >= 1, 'lote DB deve conter ciclos e passos dirty');
+  tracker.marcarLoteSincronizado(lote);
+});
+
+test('virada de turno T1 -> T2 registra viagem incompleta no T1, guarda relógio monotônico e hidrata do banco', () => {
+  const tracker = trackerMod.criarTracker({ persistir: false });
+  const t1Fim = Date.parse('2026-12-14T14:40:00-03:00');
+  const t2Ini = Date.parse('2026-12-14T15:05:00-03:00');
+  const cam = (extra) => Object.assign({
+    id: 'VN-4611', numero: '4611', nome: '4611 - Scania Vinhaça',
+    grupoEquipamento: 'TRANSPORTE DE VINHAÇA', operador: 'Diego Almeida',
+    velocidade: 0, motor: true, atraso: 5,
+  }, extra);
+
+  tracker.processarFrota([cam({ operacao: '800 - CARREG.VINHACA', cdFazenda: '14', lat: -21.4806231, lon: -51.0311769 })], t1Fim);
+  tracker.processarFrota([cam({ operacao: '274 - TRANSPORTE DE VINHACA', cdFazenda: '42', velocidade: 38, lat: -21.52, lon: -51.07 })], t1Fim + 15 * 60_000);
+  // Pacote antigo fora de ordem deve ser ignorado pelo guarda monotônico
+  tracker.processarFrota([cam({ operacao: '902 - Chuva - HR', cdFazenda: '25', velocidade: 0 })], t1Fim + 5 * 60_000);
+  // Virada de turno para T2 (15:05 BRT)
+  tracker.processarFrota([cam({ operacao: '274 - TRANSPORTE DE VINHACA', cdFazenda: '42', velocidade: 38, lat: -21.54, lon: -51.09 })], t2Ini);
+
+  const incs = tracker.obterIncompletos({ incluirAtivos: false });
+  assert.equal(incs.length, 1, 'virada de turno com progresso produtivo deve registrar 1 viagem incompleta no T1');
+  assert.equal(incs[0].turnoCodigo, 'T1');
+  assert.equal(incs[0].motivoIncompleto, 'virada_turno');
+
+  // Hidratação do banco não perde estado local
+  const hidratou = tracker.hidratarDoBanco({
+    fechados: [{
+      cicloChave: '4608:20261214T0900', frota: '4608', motorista: 'Pedro Augusto',
+      dataOperacional: '2026-12-14', turnoCodigo: 'T1', turnoChave: '2026-12-14|T1',
+      status: 'fechado', iniciadoEm: t1Fim - 4 * 3600_000, encerradoEm: t1Fim - 3 * 3600_000,
+      totalLiquidoMs: 55 * 60_000, totalParadasMs: 5 * 60_000, totalBrutoMs: 60 * 60_000, paradas: [],
+    }],
+  });
+  assert.equal(hidratou, true);
+  assert.equal(tracker.obterHistorico().some((h) => h.cicloChave === '4608:20261214T0900'), true);
+});
+
+

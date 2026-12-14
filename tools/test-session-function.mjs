@@ -6,7 +6,7 @@ const thisFile = fileURLToPath(import.meta.url);
 const mode = process.argv[2];
 
 if (!mode) {
-  for (const scenario of ['fresh-inflight', 'unauthorized-concurrent', 'gemini-ai-tts', 'gemini-aq-key-fallback', 'presets-cloud-and-alert-narrator']) {
+  for (const scenario of ['fresh-inflight', 'unauthorized-concurrent', 'gemini-ai-tts', 'gemini-aq-key-fallback', 'presets-cloud-and-alert-narrator', 'vinhaca-db-telemetry']) {
     const output = execFileSync(process.execPath, [thisFile, scenario], { encoding: 'utf8' });
     process.stdout.write(output);
   }
@@ -431,6 +431,166 @@ if (mode === 'fresh-inflight') {
   assert.equal(vhGetBody.eventos[0].payload.frota[0].numero, '4608');
 
   console.log('OK: ia_locucao_alerta (raciocínio Gemini + WAV 24kHz), preset_nuvem (Supabase RPC sanitizado), sync_sala COA/FLOW + Vinhaça (tempo real + cache 3s Free) e hardening HTTP 413/headers validados.');
+} else if (mode === 'vinhaca-db-telemetry') {
+  const t0 = Date.parse('2026-12-14T11:00:00-03:00');
+  const postRes = await handler(request('?acao=vinhaca_db', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': 'vh-db-1' },
+    body: JSON.stringify({
+      subacao: 'registrar_lote',
+      origem: 'test-suite',
+      ciclos: [
+        {
+          cicloChave: '4608:20261214T1100',
+          frota: '4608',
+          motorista: 'Carlos Silva',
+          dataOperacional: '2026-12-14',
+          turnoCodigo: 'T1',
+          turnoChave: '2026-12-14|T1',
+          cicloNumero: 1,
+          status: 'fechado',
+          faseAtual: 'aguardando_carregamento',
+          iniciadoEm: t0,
+          encerradoEm: t0 + 75 * 60_000,
+          fundoDestino: '16',
+          tratorFrota: '32270',
+          volumeM3: 60,
+          tempos: {
+            agCarregMs: 5 * 60_000,
+            carregandoMs: 10 * 60_000,
+            idaMs: 15 * 60_000,
+            agDescMs: 5 * 60_000,
+            descargaMs: 12 * 60_000,
+            voltaMs: 13 * 60_000,
+          },
+          paradas: [
+            {
+              chave: 'abastecimento:901@25#1',
+              tipo: 'abastecimento',
+              codigo: '901',
+              rotulo: 'Abastecimento (901)',
+              fundoCodigo: '25',
+              fundoRotulo: 'Fundo 25 — Usina',
+              local: 'Usina · Posto Combustível',
+              inicioEm: t0 + 30 * 60_000,
+              fimEm: t0 + 45 * 60_000,
+              duracaoMs: 15 * 60_000,
+            },
+          ],
+          totalParadasMs: 15 * 60_000,
+          totalLiquidoMs: 60 * 60_000,
+          totalBrutoMs: 75 * 60_000,
+        },
+        {
+          cicloChave: '4610:20261214T1420',
+          frota: '4610',
+          motorista: 'Marcos Souza',
+          dataOperacional: '2026-12-14',
+          turnoCodigo: 'T1',
+          turnoChave: '2026-12-14|T1',
+          cicloNumero: 2,
+          status: 'incompleto',
+          faseAtual: 'manutencao',
+          motivoIncompleto: 'virada_turno',
+          iniciadoEm: t0 + 200 * 60_000,
+          encerradoEm: t0 + 240 * 60_000,
+          fundoDestino: '177',
+          tempos: { carregandoMs: 10 * 60_000, idaMs: 12 * 60_000 },
+          paradas: [
+            {
+              chave: 'manutencao:986@177#1',
+              tipo: 'manutencao',
+              codigo: '986',
+              rotulo: 'Manutenção (986)',
+              fundoCodigo: '177',
+              fundoRotulo: 'Fundo 177',
+              local: 'Fundo 177 · Roça',
+              inicioEm: t0 + 222 * 60_000,
+              fimEm: t0 + 240 * 60_000,
+              duracaoMs: 18 * 60_000,
+            },
+          ],
+          totalParadasMs: 18 * 60_000,
+          totalLiquidoMs: 22 * 60_000,
+          totalBrutoMs: 40 * 60_000,
+        },
+      ],
+      passos: [
+        {
+          passoChave: '4608:20261214T1100|1',
+          cicloChave: '4608:20261214T1100',
+          ordem: 1,
+          frota: '4608',
+          motorista: 'Carlos Silva',
+          dataOperacional: '2026-12-14',
+          turnoCodigo: 'T1',
+          turnoChave: '2026-12-14|T1',
+          fase: 'carregando',
+          ehParada: false,
+          fundoCodigo: '14',
+          fundoRotulo: 'Base Fundo 14',
+          inicioEm: t0,
+          fimEm: t0 + 10 * 60_000,
+          duracaoMs: 10 * 60_000,
+        },
+      ],
+    }),
+  }), {});
+  const postBody = await postRes.json();
+  assert.equal(postRes.status, 200);
+  assert.equal(postBody.ok, true);
+  assert.equal(postBody.via, 'memoria_borda');
+  assert.equal(postBody.ciclosGravados, 2);
+  assert.equal(postBody.passosGravados, 1);
+
+  const turnoRes = await handler(request('?acao=vinhaca_db&op=turno&turnoChave=2026-12-14%7CT1', {
+    headers: { 'x-forwarded-for': 'vh-db-2' },
+  }), {});
+  const turnoBody = await turnoRes.json();
+  assert.equal(turnoRes.status, 200);
+  assert.equal(turnoBody.ok, true);
+  assert.equal(turnoBody.fechados.length, 1);
+  assert.equal(turnoBody.incompletos.length, 1);
+  assert.equal(turnoBody.fechados[0].totalLiquidoMs, 60 * 60_000, 'ciclo líquido deve descontar 15 min de parada');
+  assert.equal(turnoBody.fechados[0].totalBrutoMs, 75 * 60_000);
+  assert.equal(turnoBody.fechados[0].paradas[0].fundoRotulo, 'Fundo 25 — Usina');
+
+  const unchangedRes = await handler(request(`?acao=vinhaca_db&op=turno&turnoChave=2026-12-14%7CT1&sinceRev=${turnoBody.rev}`, {
+    headers: { 'x-forwarded-for': 'vh-db-2' },
+  }), {});
+  const unchangedBody = await unchangedRes.json();
+  assert.equal(unchangedRes.status, 200);
+  assert.equal(unchangedBody.unchanged, true);
+
+  const relRes = await handler(request('?acao=vinhaca_db&op=relatorio&dataInicio=2026-12-14&dataFim=2026-12-14&turno=todos&passos=1', {
+    headers: { 'x-forwarded-for': 'vh-db-3' },
+  }), {});
+  const relBody = await relRes.json();
+  assert.equal(relRes.status, 200);
+  assert.equal(relBody.ok, true);
+  assert.equal(relBody.kpisGerais.ciclosFechados, 1);
+  assert.equal(relBody.kpisGerais.viagensIncompletas, 1);
+  assert.equal(relBody.kpisGerais.mediaLiquidaMs, 60 * 60_000);
+  assert.equal(relBody.mediasPorTurno.length, 3);
+  assert.equal(relBody.paradasPorFundo.some((p) => p.fundoRotulo === 'Fundo 177'), true);
+  assert.equal(relBody.passos.length, 1);
+
+  const detRes = await handler(request('?acao=vinhaca_db&op=detalhe&cicloChave=4608:20261214T1100', {
+    headers: { 'x-forwarded-for': 'vh-db-3' },
+  }), {});
+  const detBody = await detRes.json();
+  assert.equal(detRes.status, 200);
+  assert.equal(detBody.ciclo.frota, '4608');
+  assert.equal(detBody.passos.length, 1);
+
+  const bigVhRes = await handler(request('?acao=vinhaca_db', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': 'vh-db-limit' },
+    body: JSON.stringify({ subacao: 'registrar_lote', ciclos: [{ padding: 'x'.repeat(130_000) }] }),
+  }), {});
+  assert.equal(bigVhRes.status, 413, 'payload acima de 120KB em vinhaca_db deve retornar 413');
+
+  console.log('OK: vinhaca_db (registrar_lote, op=turno + sinceRev, op=relatorio com médias/incompletos/paradas por fundo, op=detalhe e HTTP 413) validados.');
 } else {
   throw new Error(`Cenário desconhecido: ${mode}`);
 }

@@ -14,8 +14,65 @@
 }(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  var STORAGE_KEY = 'bp_vinhaca_ciclos_v7';
-  var STORAGE_KEY_LEGADO = 'bp_vinhaca_ciclos_v6';
+  var STORAGE_KEY = 'bp_vinhaca_ciclos_v8';
+  var STORAGE_KEY_LEGADO = 'bp_vinhaca_ciclos_v7';
+  var BRT_OFFSET_MS = -3 * 3600 * 1000;
+  var TURNO_DEFS = {
+    T1: { codigo: 'T1', nome: 'Turno 1 (07h–15h)', rotuloCurto: 'T1', janela: '07h–15h', inicioHora: 7, duracaoHoras: 8 },
+    T2: { codigo: 'T2', nome: 'Turno 2 (15h–23h)', rotuloCurto: 'T2', janela: '15h–23h', inicioHora: 15, duracaoHoras: 8 },
+    T3: { codigo: 'T3', nome: 'Turno 3 (23h–07h)', rotuloCurto: 'T3', janela: '23h–07h', inicioHora: 23, duracaoHoras: 8 }
+  };
+  var FASES_PRODUTIVAS = [
+    'aguardando_carregamento',
+    'carregando',
+    'ida_carregado',
+    'aguardando_descarregamento',
+    'descarregando',
+    'volta_vazio'
+  ];
+
+  function pad2(n) { return n < 10 ? '0' + n : String(n); }
+
+  function obterTurnoVinhaca(tsEntrada) {
+    var ts = Number(tsEntrada);
+    if (!Number.isFinite(ts) || ts <= 0) ts = Date.now();
+    var brt = new Date(ts + BRT_OFFSET_MS);
+    var hora = brt.getUTCHours();
+    var opDate = new Date(ts + BRT_OFFSET_MS - 7 * 3600 * 1000);
+    var yyyy = opDate.getUTCFullYear();
+    var mm = pad2(opDate.getUTCMonth() + 1);
+    var dd = pad2(opDate.getUTCDate());
+    var dataOperacional = yyyy + '-' + mm + '-' + dd;
+    var dataBr = dd + '/' + mm + '/' + yyyy;
+    var codigo = hora >= 7 && hora < 15 ? 'T1' : (hora >= 15 && hora < 23 ? 'T2' : 'T3');
+    var def = TURNO_DEFS[codigo];
+    var inicioBrtUtc = Date.UTC(yyyy, opDate.getUTCMonth(), opDate.getUTCDate(), def.inicioHora, 0, 0, 0) - BRT_OFFSET_MS;
+    var fimBrtUtc = inicioBrtUtc + def.duracaoHoras * 3600 * 1000 - 1;
+    return {
+      chave: dataOperacional + '|' + codigo,
+      codigo: codigo,
+      nome: def.nome,
+      rotuloCurto: def.rotuloCurto,
+      janela: def.janela,
+      dataOperacional: dataOperacional,
+      dataBr: dataBr,
+      inicioMs: inicioBrtUtc,
+      fimMs: fimBrtUtc
+    };
+  }
+
+  function gerarCicloChave(frota, iniciadoEm) {
+    var ts = Number(iniciadoEm);
+    if (!Number.isFinite(ts) || ts <= 0) ts = Date.now();
+    var brt = new Date(ts + BRT_OFFSET_MS);
+    var stamp = String(brt.getUTCFullYear()) +
+      pad2(brt.getUTCMonth() + 1) +
+      pad2(brt.getUTCDate()) + 'T' +
+      pad2(brt.getUTCHours()) +
+      pad2(brt.getUTCMinutes());
+    return String(frota || '0') + ':' + stamp;
+  }
+
   var LIMITE_CARREGAMENTO_MIN = 40; // Portal SGPA 862: APP_VINHACA_ABAST_40MIN (2400s)
   var LIMITE_LAVAGEM_MIN = 40;      // Portal SGPA 929: LAVAGEM - HR (2400s)
   var LIMITE_POSTO_ABAST_MIN = 10;  // Tabela FLOW 901 - Abastecimento
@@ -570,6 +627,42 @@
     if (cod === '987' || /\bhigiene\b/.test(op)) {
       return { codigo: '987', tipo: 'higiene', categoriaUsina: 'outras', icone: '🚻', rotulo: 'Higiene Pessoal (987)', emChuva: false, offline: offline };
     }
+    if (cod === '911' || /\bparada\s+industrial\b/.test(op)) {
+      return { codigo: '911', tipo: 'parada_industrial', categoriaUsina: 'outras', icone: '🏭', rotulo: 'Parada Industrial (911)', emChuva: false, offline: offline };
+    }
+    if (cod === '966' || /\b(?:trafego|transito|bloqueio\s+via)\b/.test(op)) {
+      return { codigo: '966', tipo: 'trafego', categoriaUsina: 'outras', icone: '🚧', rotulo: 'Tráfego / Bloqueio (966)', emChuva: false, offline: offline };
+    }
+    if (cod === '943' || /\bencalhad\w*\b/.test(op)) {
+      return { codigo: '943', tipo: 'encalhado', categoriaUsina: 'outras', icone: '🚜', rotulo: 'Equip. Encalhado (943)', emChuva: false, offline: offline };
+    }
+    if (cod === '926' || /\bfalta\s+(?:de\s+)?operador\b/.test(op)) {
+      return { codigo: '926', tipo: 'falta_operador', categoriaUsina: 'outras', icone: '👤', rotulo: 'Falta de Operador (926)', emChuva: false, offline: offline };
+    }
+    if (cod === '917' || /\b(?:aguard\w*\s+comboio|comboio)\b/.test(op)) {
+      return { codigo: '917', tipo: 'comboio', categoriaUsina: 'outras', icone: '⛽', rotulo: 'Aguardando Comboio (917)', emChuva: false, offline: offline };
+    }
+    if (cod === '965' || /\bcalibrac\w*\b/.test(op)) {
+      return { codigo: '965', tipo: 'calibracao', categoriaUsina: 'outras', icone: '⚙️', rotulo: 'Calibração / Regulagem (965)', emChuva: false, offline: offline };
+    }
+    if (cod === '977' || /\btroca\s+(?:de\s+)?julieta\b/.test(op)) {
+      return { codigo: '977', tipo: 'troca_julieta', categoriaUsina: 'outras', icone: '🔗', rotulo: 'Troca de Julieta (977)', emChuva: false, offline: offline };
+    }
+    if (cod === '997' || /\bmanobra\b/.test(op)) {
+      return { codigo: '997', tipo: 'manobra', categoriaUsina: 'outras', icone: '↩️', rotulo: 'Manobra / Desloc. Interno (997)', emChuva: false, offline: offline };
+    }
+    if (cod === '978' || /\bfalta\s+(?:de\s+)?vinhac/.test(op)) {
+      return { codigo: '978', tipo: 'falta_insumo', categoriaUsina: 'outras', icone: '⚠️', rotulo: 'Falta de Vinhaça / Água (978)', emChuva: false, offline: offline };
+    }
+    if (cod === '933' || /\bag(?:uardando|uard)?\s+(?:ordem|liberac)/.test(op)) {
+      return { codigo: '933', tipo: 'ag_sequencia', categoriaUsina: 'ag_sequencia', icone: '⏸️', rotulo: 'Ag. Ordem / Liberação (933)', emChuva: false, offline: offline };
+    }
+    if (cod === '3500' || /\bfim\s+(?:de\s+)?expediente\b/.test(op)) {
+      return { codigo: '3500', tipo: 'parado_geral', categoriaUsina: 'outras', icone: '🌙', rotulo: 'Fim de Expediente (3500)', emChuva: false, offline: offline };
+    }
+    if (cod === '981' || cod === '701') {
+      return { codigo: cod, tipo: 'abastecimento', categoriaUsina: 'outras', icone: '⛽', rotulo: 'Abastecimento Campo (' + cod + ')', emChuva: false, offline: offline };
+    }
     if (cod === '953' || /\bsem\s+apontamento\b/.test(op)) {
       if (cerca && cerca.exata && cerca.subTipo === 'manutencao') {
         return { codigo: '986', tipo: 'manutencao', categoriaUsina: 'manutencao', icone: '🔧', rotulo: cerca.nome + ' (Cerca 986)', emChuva: false, offline: offline };
@@ -805,9 +898,11 @@
       return FASES.AGUARDANDO_CARREGAMENTO;
     }
 
-    // 11) Paradas operacionais (Ag. Sequência 964, Refeição 900, Troca Turno 925, Pátio Usina 995, Checklist 963, Parado 2ª Ordem 909, Falta Insumo 918)
-    var ehParadaPatio = (cod === '964' || cod === '900' || cod === '925' || cod === '909' || cod === '918' || cod === '963' || cod === '995' || cod === '987' || cod === '953') ||
-      /\bag(?:uardando|uard)?\s+sequenc|\bpatio\s+usina\b/.test(op);
+    // 11) Paradas operacionais (Ag. Sequência 964/933, Refeição 900, Troca Turno 925, Pátio Usina 995, Checklist 963, Parado 2ª Ordem 909, Falta Insumo 918/978, Industrial 911, Encalhado 943, Comboio 917/981/701, etc.)
+    var ehParadaPatio = (cod === '964' || cod === '900' || cod === '925' || cod === '909' || cod === '918' || cod === '963' || cod === '995' || cod === '987' || cod === '953' ||
+      cod === '911' || cod === '966' || cod === '943' || cod === '926' || cod === '917' || cod === '965' || cod === '977' || cod === '997' || cod === '978' || cod === '933' ||
+      cod === '3500' || cod === '981' || cod === '701') ||
+      /\bag(?:uardando|uard)?\s+sequenc|\bpatio\s+usina\b|\bparada\s+industrial\b|\bencalhad\w*\b|\bfalta\s+(?:de\s+)?operador\b|\bcomboio\b/.test(op);
     if (ehParadaPatio && vel < 5 && !naBase) {
       return (emFundoRoca || tratorProximo) ? FASES.PARADO_ROCA : FASES.NA_USINA;
     }
@@ -941,10 +1036,16 @@
   }
 
   function criarCicloVazio(numero, nome, cicloNum, ts, faseInicial) {
+    var turno = obterTurnoVinhaca(ts);
     return {
+      cicloChave: gerarCicloChave(numero, ts),
       numero: numero,
       nome: nome || ('Scania Branco Vinhaça ' + numero),
       cicloNumero: cicloNum,
+      dataOperacional: turno.dataOperacional,
+      turnoCodigo: turno.codigo,
+      turnoChave: turno.chave,
+      cruzouTurno: false,
       iniciadoEm: ts,
       fase: faseInicial,
       faseInicioTs: ts,
@@ -962,11 +1063,16 @@
         descarregando: 0,
         volta_vazio: 0
       },
+      tempoParadaBase14Ms: 0,
+      paradaBase14Atual: null,
       carregamentoConcluido: false,
       descarregou: false,
       fundoDestino: '',
+      fundoAtualCodigo: '',
+      fundoAtualRotulo: '',
       tratorFrota: '',
       tratorNome: '',
+      tratorOperador: '',
       apontamentoParada: null,
       emChuva: false,
       emLavagem: false,
@@ -995,7 +1101,258 @@
       localAtual: '',
       cercaNome: '',
       paradasDetalhadas: [],
-      ultimoTs: ts
+      passos: [],
+      ultimoTs: ts,
+      _dirty: true,
+      _syncPassosCount: 0
+    };
+  }
+
+  var TIPOS_PARADA_BASE14 = {
+    manutencao: true,
+    oficina_externa: true,
+    chuva: true,
+    refeicao: true,
+    checklist: true,
+    troca_turno: true,
+    higiene: true,
+    ag_sequencia: true,
+    parado_2_ordem: true,
+    falta_insumo: true,
+    parada_industrial: true,
+    trafego: true,
+    encalhado: true,
+    falta_operador: true,
+    comboio: true,
+    calibracao: true,
+    troca_julieta: true,
+    sem_apontamento: true,
+    offline_chave_geral: true,
+    abastecimento: true,
+    lubrificacao: true
+  };
+
+  function ehParadaOperacionalNaBase14(fase, apParada, offline) {
+    if (fase !== FASES.AGUARDANDO_CARREGAMENTO) return false;
+    if (offline) return true;
+    return !!(apParada && apParada.tipo && TIPOS_PARADA_BASE14[apParada.tipo]);
+  }
+
+  function calcularResumoTurnos(ciclosFechados, incompletosLista, opcoes) {
+    var opts = opcoes && typeof opcoes === 'object' ? opcoes : {};
+    var fechados = Array.isArray(ciclosFechados) ? ciclosFechados : [];
+    var incompletos = Array.isArray(incompletosLista) ? incompletosLista : [];
+    var turnoFiltro = String(opts.turnoFiltro || opts.turno || 'todos').toUpperCase();
+    if (turnoFiltro !== 'T1' && turnoFiltro !== 'T2' && turnoFiltro !== 'T3') turnoFiltro = 'todos';
+
+    function filtrarTurno(arr) {
+      return arr.filter(function (c) {
+        if (!c) return false;
+        var tCod = c.turnoCodigo || obterTurnoVinhaca(c.encerradoEm || c.iniciadoEm || Date.now()).codigo;
+        if (turnoFiltro !== 'todos' && tCod !== turnoFiltro) return false;
+        if (opts.dataInicio && c.dataOperacional && c.dataOperacional < opts.dataInicio) return false;
+        if (opts.dataFim && c.dataOperacional && c.dataOperacional > opts.dataFim) return false;
+        if (opts.frota && String(c.frota || c.numero) !== String(opts.frota)) return false;
+        return true;
+      });
+    }
+
+    var fList = filtrarTurno(fechados);
+    var iList = filtrarTurno(incompletos);
+    var turnosAlvo = turnoFiltro === 'todos' ? ['T1', 'T2', 'T3'] : [turnoFiltro];
+
+    var mediasPorTurno = turnosAlvo.map(function (codT) {
+      var def = TURNO_DEFS[codT];
+      var fT = fList.filter(function (c) { return (c.turnoCodigo || obterTurnoVinhaca(c.encerradoEm || c.iniciadoEm).codigo) === codT; });
+      var iT = iList.filter(function (c) { return (c.turnoCodigo || obterTurnoVinhaca(c.encerradoEm || c.iniciadoEm).codigo) === codT; });
+      var qtd = fT.length;
+      var sAgCar = 0, sCar = 0, sIda = 0, sAgDesc = 0, sDesc = 0, sVolta = 0, sLiq = 0, sPar = 0, sBru = 0, vol = 0;
+      fT.forEach(function (c) {
+        var tp = c.tempos || {};
+        sAgCar += Number(tp.aguardando_carregamento) || 0;
+        sCar += Number(tp.carregando) || 0;
+        sIda += Number(tp.ida_carregado) || 0;
+        sAgDesc += Number(tp.aguardando_descarregamento) || 0;
+        sDesc += Number(tp.descarregando) || 0;
+        sVolta += Number(tp.volta_vazio) || 0;
+        var liq = Number(c.totalLiquidoMs != null ? c.totalLiquidoMs : c.totalMs) || 0;
+        var par = Number(c.totalParadasMs) || 0;
+        var bru = Number(c.totalBrutoMs != null ? c.totalBrutoMs : (liq + par)) || 0;
+        sLiq += liq;
+        sPar += par;
+        sBru += bru;
+        vol += Number(c.volumeM3) || 60;
+      });
+      var parInc = iT.reduce(function (acc, c) { return acc + (Number(c.totalParadasMs) || 0); }, 0);
+      return {
+        turnoCodigo: codT,
+        turnoNome: def.nome,
+        janela: def.janela,
+        ciclosFechados: qtd,
+        viagensIncompletas: iT.length,
+        volumeM3: vol,
+        mediaAgCarregMs: qtd ? Math.round(sAgCar / qtd) : 0,
+        mediaCarregandoMs: qtd ? Math.round(sCar / qtd) : 0,
+        mediaIdaMs: qtd ? Math.round(sIda / qtd) : 0,
+        mediaAgDescMs: qtd ? Math.round(sAgDesc / qtd) : 0,
+        mediaDescargaMs: qtd ? Math.round(sDesc / qtd) : 0,
+        mediaVoltaMs: qtd ? Math.round(sVolta / qtd) : 0,
+        mediaParadasMs: qtd ? Math.round(sPar / qtd) : 0,
+        mediaBrutaMs: qtd ? Math.round(sBru / qtd) : 0,
+        mediaLiquidaMs: qtd ? Math.round(sLiq / qtd) : 0,
+        totalParadasMs: sPar + parInc,
+        eficienciaLiquidaPct: sBru > 0 ? Number(((sLiq / sBru) * 100).toFixed(1)) : (qtd > 0 ? 100 : 0)
+      };
+    });
+
+    // Médias por frota
+    var frotaMap = new Map();
+    function ensureFrota(c) {
+      var fr = String(c.frota || c.numero || '');
+      if (!fr) return null;
+      if (!frotaMap.has(fr)) {
+        frotaMap.set(fr, {
+          frota: fr,
+          motorista: c.motorista || c.operador || '',
+          ciclosFechados: 0,
+          viagensIncompletas: 0,
+          volumeM3: 0,
+          somaLiq: 0,
+          somaBru: 0,
+          totalParadasMs: 0
+        });
+      }
+      var obj = frotaMap.get(fr);
+      if (!obj.motorista && (c.motorista || c.operador)) obj.motorista = c.motorista || c.operador;
+      return obj;
+    }
+    fList.forEach(function (c) {
+      var obj = ensureFrota(c);
+      if (!obj) return;
+      var liq = Number(c.totalLiquidoMs != null ? c.totalLiquidoMs : c.totalMs) || 0;
+      var par = Number(c.totalParadasMs) || 0;
+      obj.ciclosFechados += 1;
+      obj.volumeM3 += Number(c.volumeM3) || 60;
+      obj.somaLiq += liq;
+      obj.somaBru += liq + par;
+      obj.totalParadasMs += par;
+    });
+    iList.forEach(function (c) {
+      var obj = ensureFrota(c);
+      if (!obj) return;
+      obj.viagensIncompletas += 1;
+      obj.totalParadasMs += Number(c.totalParadasMs) || 0;
+    });
+    var mediasPorFrota = Array.from(frotaMap.values()).map(function (f) {
+      return {
+        frota: f.frota,
+        motorista: f.motorista,
+        ciclosFechados: f.ciclosFechados,
+        viagensIncompletas: f.viagensIncompletas,
+        volumeM3: f.volumeM3,
+        mediaLiquidaMs: f.ciclosFechados ? Math.round(f.somaLiq / f.ciclosFechados) : 0,
+        totalParadasMs: f.totalParadasMs,
+        eficienciaLiquidaPct: f.somaBru > 0 ? Number(((f.somaLiq / f.somaBru) * 100).toFixed(1)) : (f.ciclosFechados > 0 ? 100 : 0)
+      };
+    }).sort(function (a, b) { return b.ciclosFechados - a.ciclosFechados || a.frota.localeCompare(b.frota); });
+
+    // Paradas por motivo e por fundo (fechados + incompletos)
+    var motivoMap = new Map();
+    var fundoMap = new Map();
+    var totalParadasGeral = 0;
+    fList.concat(iList).forEach(function (c) {
+      var ps = Array.isArray(c.paradas) ? c.paradas : [];
+      ps.forEach(function (p) {
+        var dur = Number(p && p.duracaoMs) || 0;
+        if (dur < 1000) return;
+        totalParadasGeral += dur;
+        var mk = (p.tipo || 'parada') + '|' + (p.codigo || '');
+        if (!motivoMap.has(mk)) {
+          motivoMap.set(mk, { tipo: p.tipo || 'parada', codigo: p.codigo || '', rotulo: p.rotulo || 'Parada', qtd: 0, duracaoMs: 0 });
+        }
+        var mObj = motivoMap.get(mk);
+        mObj.qtd += 1;
+        mObj.duracaoMs += dur;
+
+        var frRot = p.fundoRotulo || p.local || 'Não identificado';
+        var fk = (p.fundoCodigo || '') + '|' + frRot;
+        if (!fundoMap.has(fk)) {
+          fundoMap.set(fk, { fundoCodigo: p.fundoCodigo || '', fundoRotulo: frRot, qtd: 0, duracaoMs: 0, motivos: {} });
+        }
+        var fObj = fundoMap.get(fk);
+        fObj.qtd += 1;
+        fObj.duracaoMs += dur;
+        fObj.motivos[p.rotulo || 'Parada'] = (fObj.motivos[p.rotulo || 'Parada'] || 0) + dur;
+      });
+    });
+
+    var paradasPorMotivo = Array.from(motivoMap.values()).map(function (m) {
+      return {
+        tipo: m.tipo,
+        codigo: m.codigo,
+        rotulo: m.rotulo,
+        qtd: m.qtd,
+        duracaoMs: m.duracaoMs,
+        mediaMs: m.qtd ? Math.round(m.duracaoMs / m.qtd) : 0,
+        pct: totalParadasGeral > 0 ? Number(((m.duracaoMs / totalParadasGeral) * 100).toFixed(1)) : 0
+      };
+    }).sort(function (a, b) { return b.duracaoMs - a.duracaoMs; });
+
+    var paradasPorFundo = Array.from(fundoMap.values()).map(function (f) {
+      var topMotivos = Object.keys(f.motivos)
+        .sort(function (a, b) { return f.motivos[b] - f.motivos[a]; })
+        .slice(0, 3)
+        .join(', ');
+      return {
+        fundoCodigo: f.fundoCodigo,
+        fundoRotulo: f.fundoRotulo,
+        qtd: f.qtd,
+        principaisMotivos: topMotivos,
+        duracaoMs: f.duracaoMs,
+        pct: totalParadasGeral > 0 ? Number(((f.duracaoMs / totalParadasGeral) * 100).toFixed(1)) : 0
+      };
+    }).sort(function (a, b) { return b.duracaoMs - a.duracaoMs; });
+
+    var qtdF = fList.length;
+    var sumLiqF = fList.reduce(function (a, c) { return a + (Number(c.totalLiquidoMs != null ? c.totalLiquidoMs : c.totalMs) || 0); }, 0);
+    var sumParF = fList.reduce(function (a, c) { return a + (Number(c.totalParadasMs) || 0); }, 0);
+    var sumBruF = sumLiqF + sumParF;
+    var volTotal = fList.reduce(function (a, c) { return a + (Number(c.volumeM3) || 60); }, 0);
+
+    var hoje = obterTurnoVinhaca(Date.now());
+    var dIni = opts.dataInicio || hoje.dataOperacional;
+    var dFim = opts.dataFim || dIni;
+    return {
+      periodo: {
+        dataInicio: dIni,
+        dataFim: dFim,
+        turnoFiltro: turnoFiltro,
+        rotulo: (dIni === dFim ? dIni : (dIni + ' a ' + dFim)) + ' · ' + (turnoFiltro === 'todos' ? 'Todos os Turnos (T1/T2/T3)' : TURNO_DEFS[turnoFiltro].nome)
+      },
+      origem: {
+        via: opts.via || 'local_tracker',
+        rotulo: opts.origemRotulo || 'Telemetria Local + Banco',
+        geradoEm: new Date().toISOString(),
+        versaoSistema: opts.versaoSistema || '6.7.0'
+      },
+      kpisGerais: {
+        ciclosFechados: qtdF,
+        viagensIncompletas: iList.length,
+        volumeTotalM3: volTotal,
+        mediaLiquidaMs: qtdF ? Math.round(sumLiqF / qtdF) : 0,
+        mediaBrutaMs: qtdF ? Math.round(sumBruF / qtdF) : 0,
+        mediaParadasMs: qtdF ? Math.round(sumParF / qtdF) : 0,
+        totalParadasMs: totalParadasGeral,
+        eficienciaLiquidaPct: sumBruF > 0 ? Number(((sumLiqF / sumBruF) * 100).toFixed(1)) : (qtdF > 0 ? 100 : 0),
+        frotasAtivas: frotaMap.size
+      },
+      mediasPorTurno: mediasPorTurno,
+      mediasPorFrota: mediasPorFrota,
+      paradasPorMotivo: paradasPorMotivo,
+      paradasPorFundo: paradasPorFundo,
+      viagensFechadas: fList.slice(),
+      viagensIncompletas: iList.slice(),
+      passos: Array.isArray(opts.passos) ? opts.passos.slice() : []
     };
   }
 
@@ -1004,9 +1361,12 @@
     var persistir = opts.persistir !== false && typeof localStorage !== 'undefined';
     var ativos = new Map();
     var historico = [];
+    var incompletos = [];
     var historicoPosto = [];
     var historicoLavador = [];
     var contadorCiclos = new Map();
+    var passosPorCiclo = new Map();
+    var ciclosDirty = new Set();
     var baseFundo14Pos = null;
     var usinaFundo25Pos = null;
 
@@ -1017,6 +1377,7 @@
           ts: Date.now(),
           ativos: Array.from(ativos.entries()),
           historico: historico.slice(0, 120),
+          incompletos: incompletos.slice(0, 80),
           historicoPosto: historicoPosto.slice(0, 60),
           historicoLavador: historicoLavador.slice(0, 60),
           contador: Array.from(contadorCiclos.entries()),
@@ -1053,12 +1414,23 @@
                 if (typeof c.tempos.parado_roca !== 'number') c.tempos.parado_roca = 0;
                 if (typeof c.tempos.lavagem !== 'number') c.tempos.lavagem = 0;
                 if (typeof c.tempos.oficina_usina !== 'number') c.tempos.oficina_usina = 0;
+                if (typeof c.tempos.oficina_externa !== 'number') c.tempos.oficina_externa = 0;
               }
+              if (!c.cicloChave) c.cicloChave = gerarCicloChave(c.numero || pair[0], c.iniciadoEm || Date.now());
+              if (!c.turnoChave) {
+                var tInf = obterTurnoVinhaca(c.ultimoTs || c.iniciadoEm || Date.now());
+                c.turnoChave = tInf.chave;
+                c.turnoCodigo = tInf.codigo;
+                c.dataOperacional = tInf.dataOperacional;
+              }
+              if (!Array.isArray(c.passos)) c.passos = [];
+              if (typeof c.tempoParadaBase14Ms !== 'number') c.tempoParadaBase14Ms = 0;
               ativos.set(String(pair[0]), c);
             }
           });
         }
         if (Array.isArray(data.historico)) historico = data.historico.slice(0, 120);
+        if (Array.isArray(data.incompletos)) incompletos = data.incompletos.slice(0, 80);
         if (Array.isArray(data.historicoPosto)) historicoPosto = data.historicoPosto.slice(0, 60);
         if (Array.isArray(data.historicoLavador)) historicoLavador = data.historicoLavador.slice(0, 60);
         if (Array.isArray(data.contador)) {
@@ -1122,75 +1494,314 @@
         : { chave: 'na_usina', tipo: 'na_usina', codigo: '995', icone: '🏭', rotulo: 'Pátio Usina (995)' };
     }
 
-    function acumularParadaCiclo(ciclo, fase, deltaMs, infoPosto, apParada) {
-      if (!ciclo || !FASES_PARADA[fase] || !(deltaMs > 0)) return;
+    function resolverContextoLocalParada(fase, ciclo, ctxLocal) {
+      var c = ctxLocal && typeof ctxLocal === 'object' ? ctxLocal : {};
+      var fundoCod = c.fundoCodigo != null ? String(c.fundoCodigo) : (ciclo && ciclo.fundoAtualCodigo ? String(ciclo.fundoAtualCodigo) : '');
+      var fundoRot = c.fundoRotulo || (ciclo && ciclo.fundoAtualRotulo) || '';
+      var local = c.local || (ciclo && ciclo.localAtual) || '';
+      var cercaNome = c.cercaNome != null ? String(c.cercaNome) : ((ciclo && ciclo.cercaNome) || '');
+
+      if (fase === FASES.OFICINA_EXTERNA) {
+        return {
+          fundoCodigo: fundoCod || '0',
+          fundoRotulo: 'Cidade · Oficina Externa (948)',
+          local: local || 'Cidade · Oficina Externa (Terceiro)',
+          cercaNome: cercaNome
+        };
+      }
+      if (fase === FASES.OFICINA_USINA || fase === FASES.LAVAGEM || fase === FASES.NA_USINA) {
+        return {
+          fundoCodigo: fundoCod || '25',
+          fundoRotulo: fundoRot || 'Fundo 25 — Usina',
+          local: local || (fase === FASES.LAVAGEM ? 'Usina · Lavador' : (fase === FASES.OFICINA_USINA ? 'Usina · Oficina Mecânica' : 'Fundo 25 — Usina')),
+          cercaNome: cercaNome
+        };
+      }
+      if (fase === FASES.POSTO_COMBUSTIVEL) {
+        // Preserva o fundo real se for abastecimento no campo (comboio) ou Fundo 25 se for no Posto da Usina
+        var ehUsinaP = !fundoCod || fundoCod === '25' || (ciclo && ciclo.naAreaUsina);
+        return {
+          fundoCodigo: ehUsinaP ? '25' : fundoCod,
+          fundoRotulo: ehUsinaP ? 'Fundo 25 — Usina' : (fundoRot || ('Fundo ' + fundoCod)),
+          local: local || (ehUsinaP ? 'Usina · Posto Combustível' : (fundoRot || ('Fundo ' + fundoCod))),
+          cercaNome: cercaNome
+        };
+      }
+      if (fase === FASES.AGUARDANDO_CARREGAMENTO || fase === FASES.CARREGANDO) {
+        return {
+          fundoCodigo: fundoCod || '14',
+          fundoRotulo: fundoRot || 'Base Fundo 14',
+          local: local || cercaNome || 'Base Fundo 14',
+          cercaNome: cercaNome
+        };
+      }
+      var rotFallback = fundoRot || (fundoCod ? ('Fundo ' + fundoCod) : '') || (ciclo && ciclo.fundoDestino) || local || 'Roça · Campo';
+      return {
+        fundoCodigo: fundoCod || '',
+        fundoRotulo: rotFallback,
+        local: local || rotFallback,
+        cercaNome: cercaNome
+      };
+    }
+
+    function acumularParadaCiclo(ciclo, fase, deltaMs, infoPosto, apParada, tsFim, ctxLocal, forcarParada) {
+      if (!ciclo || (!FASES_PARADA[fase] && !forcarParada) || !(deltaMs > 0)) return;
       if (!Array.isArray(ciclo.paradasDetalhadas)) ciclo.paradasDetalhadas = [];
       var desc = descreverParadaParaCiclo(fase, infoPosto, apParada);
+      var loc = resolverContextoLocalParada(fase, ciclo, ctxLocal);
+      var chaveComFundo = desc.chave + '@' + (loc.fundoCodigo || loc.fundoRotulo || 'loc');
+      var fim = Number(tsFim) || ciclo.ultimoTs || Date.now();
+      var ini = Math.max(0, fim - deltaMs);
+      var lat = ctxLocal && ctxLocal.pos ? ctxLocal.pos.lat : (ciclo.ultimaPos ? ciclo.ultimaPos.lat : null);
+      var lon = ctxLocal && ctxLocal.pos ? ctxLocal.pos.lon : (ciclo.ultimaPos ? ciclo.ultimaPos.lon : null);
+
       for (var pIdx = 0; pIdx < ciclo.paradasDetalhadas.length; pIdx += 1) {
-        if (ciclo.paradasDetalhadas[pIdx].chave === desc.chave) {
-          ciclo.paradasDetalhadas[pIdx].duracaoMs += deltaMs;
+        var pExist = ciclo.paradasDetalhadas[pIdx];
+        if (pExist.chave === chaveComFundo) {
+          pExist.duracaoMs += deltaMs;
+          pExist.fimEm = Math.max(pExist.fimEm || fim, fim);
+          if (!pExist.fundoRotulo && loc.fundoRotulo) pExist.fundoRotulo = loc.fundoRotulo;
+          if (!pExist.local && loc.local) pExist.local = loc.local;
           return;
         }
       }
       ciclo.paradasDetalhadas.push({
-        chave: desc.chave,
+        chave: chaveComFundo,
         tipo: desc.tipo,
         codigo: desc.codigo,
         icone: desc.icone,
         rotulo: desc.rotulo,
-        duracaoMs: deltaMs
+        fundoCodigo: loc.fundoCodigo,
+        fundoRotulo: loc.fundoRotulo,
+        local: loc.local,
+        cercaNome: loc.cercaNome,
+        inicioEm: ini,
+        fimEm: fim,
+        duracaoMs: deltaMs,
+        lat: lat,
+        lon: lon
       });
     }
 
-    function fecharCiclo(ciclo, ts) {
-      var tempoBrutoMs = 0;
-      var totalParadasMs = 0;
-      Object.keys(ciclo.tempos).forEach(function (k) {
-        var v = Number(ciclo.tempos[k]) || 0;
-        tempoBrutoMs += v;
-        if (FASES_PARADA[k]) totalParadasMs += v;
+    function registrarOuAtualizarPasso(ciclo, infoPasso, ts, distPassoKm) {
+      if (!ciclo) return;
+      if (!Array.isArray(ciclo.passos)) ciclo.passos = [];
+      var ultimo = ciclo.passos.length ? ciclo.passos[ciclo.passos.length - 1] : null;
+      var mesmaChave = ultimo &&
+        ultimo.fase === infoPasso.fase &&
+        Boolean(ultimo.ehParada) === Boolean(infoPasso.ehParada) &&
+        String(ultimo.paradaCodigo || '') === String(infoPasso.paradaCodigo || '') &&
+        String(ultimo.fundoCodigo || '') === String(infoPasso.fundoCodigo || '');
+
+      if (mesmaChave) {
+        ultimo.fimEm = Math.max(ultimo.fimEm || ts, ts);
+        ultimo.duracaoMs = Math.max(0, ultimo.fimEm - ultimo.inicioEm);
+        if (infoPasso.vel > (ultimo.velMaxKmh || 0)) ultimo.velMaxKmh = infoPasso.vel;
+        if (infoPasso.vel > 0) {
+          ultimo.velMediaKmh = ultimo.velMediaKmh > 0
+            ? Number(((ultimo.velMediaKmh * 0.7) + (infoPasso.vel * 0.3)).toFixed(1))
+            : infoPasso.vel;
+        }
+        if (distPassoKm > 0) ultimo.distKm = Number(((ultimo.distKm || 0) + distPassoKm).toFixed(3));
+        if (infoPasso.motorista) ultimo.motorista = infoPasso.motorista;
+        if (infoPasso.tratorFrota) ultimo.tratorFrota = infoPasso.tratorFrota;
+        if (infoPasso.pos) { ultimo.lat = infoPasso.pos.lat; ultimo.lon = infoPasso.pos.lon; }
+        ultimo.offline = Boolean(infoPasso.offline);
+        return;
+      }
+
+      if (ultimo) {
+        ultimo.fimEm = Math.max(ultimo.fimEm || ts, ts);
+        ultimo.duracaoMs = Math.max(0, ultimo.fimEm - ultimo.inicioEm);
+      }
+
+      var ordem = ciclo.passos.length + 1;
+      var turnoP = obterTurnoVinhaca(ts);
+      ciclo.passos.push({
+        passoChave: ciclo.cicloChave + '|' + ordem,
+        cicloChave: ciclo.cicloChave,
+        ordem: ordem,
+        frota: ciclo.numero,
+        motorista: infoPasso.motorista || ciclo.operador || '',
+        dataOperacional: turnoP.dataOperacional,
+        turnoCodigo: turnoP.codigo,
+        turnoChave: turnoP.chave,
+        fase: infoPasso.fase,
+        ehParada: Boolean(infoPasso.ehParada),
+        paradaTipo: infoPasso.paradaTipo || '',
+        paradaCodigo: infoPasso.paradaCodigo || '',
+        paradaRotulo: infoPasso.paradaRotulo || '',
+        operacao: infoPasso.operacao || '',
+        fundoCodigo: infoPasso.fundoCodigo || '',
+        fundoRotulo: infoPasso.fundoRotulo || '',
+        localDesc: infoPasso.localDesc || '',
+        cercaNome: infoPasso.cercaNome || '',
+        tratorFrota: infoPasso.tratorFrota || '',
+        inicioEm: infoPasso.inicioEmOverride || ts,
+        fimEm: ts,
+        duracaoMs: Math.max(0, ts - (infoPasso.inicioEmOverride || ts)),
+        velMediaKmh: infoPasso.vel || 0,
+        velMaxKmh: infoPasso.vel || 0,
+        distKm: distPassoKm > 0 ? Number(distPassoKm.toFixed(3)) : 0,
+        offline: Boolean(infoPasso.offline),
+        lat: infoPasso.pos ? infoPasso.pos.lat : null,
+        lon: infoPasso.pos ? infoPasso.pos.lon : null
+      });
+      if (ciclo.passos.length > 60) {
+        ciclo.passos = ciclo.passos.slice(ciclo.passos.length - 60);
+      }
+      ciclo._dirty = true;
+      ciclosDirty.add(ciclo.cicloChave);
+    }
+
+    function calcularTotaisCiclo(ciclo, extraMs, extraParadaBase14) {
+      var temposVivos = Object.assign({}, ciclo.tempos);
+      var paradaBaseExtra = 0;
+      if (extraMs > 0) {
+        if (extraParadaBase14) {
+          paradaBaseExtra = extraMs;
+        } else if (Object.prototype.hasOwnProperty.call(temposVivos, ciclo.fase)) {
+          temposVivos[ciclo.fase] += extraMs;
+        }
+      }
+      var totalLiquidoMs = 0;
+      for (var fi = 0; fi < FASES_PRODUTIVAS.length; fi += 1) {
+        totalLiquidoMs += Number(temposVivos[FASES_PRODUTIVAS[fi]]) || 0;
+      }
+      var totalParadasFases = (Number(ciclo.tempoParadaBase14Ms) || 0) + paradaBaseExtra;
+      Object.keys(FASES_PARADA).forEach(function (fk) {
+        totalParadasFases += Number(temposVivos[fk]) || 0;
       });
       var paradasLista = Array.isArray(ciclo.paradasDetalhadas)
-        ? ciclo.paradasDetalhadas
-          .filter(function (p) { return p && Number(p.duracaoMs) >= 1000; })
-          .map(function (p) { return Object.assign({}, p); })
+        ? ciclo.paradasDetalhadas.map(function (p) { return Object.assign({}, p); })
         : [];
+      if (extraMs > 0 && (FASES_PARADA[ciclo.fase] || extraParadaBase14) && paradasLista.length) {
+        var ultimaP = paradasLista[paradasLista.length - 1];
+        ultimaP.duracaoMs = (Number(ultimaP.duracaoMs) || 0) + extraMs;
+        ultimaP.fimEm = (Number(ultimaP.fimEm) || ciclo.ultimoTs || Date.now()) + extraMs;
+      }
+      var somaParadasDet = paradasLista.reduce(function (acc, p) { return acc + (Number(p.duracaoMs) || 0); }, 0);
+      var totalParadasMs = Math.max(totalParadasFases, somaParadasDet);
+      var totalBrutoMs = totalLiquidoMs + totalParadasMs;
+      return {
+        temposVivos: temposVivos,
+        paradasVivas: paradasLista.filter(function (p) { return (Number(p.duracaoMs) || 0) >= 1000; }),
+        totalLiquidoMs: totalLiquidoMs,
+        totalParadasMs: totalParadasMs,
+        totalBrutoMs: totalBrutoMs
+      };
+    }
+
+    function fecharCiclo(ciclo, ts) {
+      if (Array.isArray(ciclo.passos) && ciclo.passos.length) {
+        var ultP = ciclo.passos[ciclo.passos.length - 1];
+        ultP.fimEm = Math.max(ultP.fimEm || ts, ts);
+        ultP.duracaoMs = Math.max(0, ultP.fimEm - ultP.inicioEm);
+      }
+      var totais = calcularTotaisCiclo(ciclo, 0, false);
+      var paradasLista = totais.paradasVivas.slice();
 
       // Fallback caso alguma fase de parada tenha tempo sem detalhamento (ex.: dados legados)
-      if (!paradasLista.length && totalParadasMs > 0) {
+      if (!paradasLista.length && totais.totalParadasMs > 0) {
         Object.keys(FASES_PARADA).forEach(function (fk) {
           var durF = Number(ciclo.tempos[fk]) || 0;
           if (durF >= 1000) {
             var d = descreverParadaParaCiclo(fk, ciclo.passouPosto || ciclo.postoAtual, ciclo.apontamentoParada);
-            paradasLista.push(Object.assign({}, d, { duracaoMs: durF }));
+            var loc = resolverContextoLocalParada(fk, ciclo, null);
+            paradasLista.push(Object.assign({}, d, loc, { duracaoMs: durF, inicioEm: ciclo.iniciadoEm, fimEm: ts }));
           }
         });
       }
       paradasLista.sort(function (a, b) { return (b.duracaoMs || 0) - (a.duracaoMs || 0); });
-      var tempoLiquidoMs = Math.max(0, tempoBrutoMs - totalParadasMs);
+      var turnoFim = obterTurnoVinhaca(ts);
 
       var fechado = {
         id: ciclo.numero + '-' + ciclo.cicloNumero + '-' + ts,
+        cicloChave: ciclo.cicloChave || gerarCicloChave(ciclo.numero, ciclo.iniciadoEm),
         numero: ciclo.numero,
+        frota: ciclo.numero,
         nome: ciclo.nome,
         operador: ciclo.operador || '',
+        motorista: ciclo.operador || '',
         cicloNumero: ciclo.cicloNumero,
+        dataOperacional: turnoFim.dataOperacional,
+        turnoCodigo: turnoFim.codigo,
+        turnoChave: turnoFim.chave,
+        status: 'fechado',
+        cruzouTurno: Boolean(ciclo.cruzouTurno),
         iniciadoEm: ciclo.iniciadoEm,
         encerradoEm: ts,
         fundoDestino: ciclo.fundoDestino || 'Campo',
+        ultimoFundo: ciclo.fundoAtualRotulo || ciclo.fundoDestino || 'Base Fundo 14',
+        localAtual: ciclo.localAtual || 'Base Fundo 14',
         tratorFrota: ciclo.tratorFrota || '—',
+        tratorOperador: ciclo.tratorOperador || '',
         passouPosto: ciclo.passouPosto ? Object.assign({}, ciclo.passouPosto) : null,
         passouLavador: ciclo.passouLavador ? Object.assign({}, ciclo.passouLavador) : null,
         paradas: paradasLista,
-        totalParadasMs: totalParadasMs,
-        totalBrutoMs: tempoBrutoMs,
-        totalLiquidoMs: tempoLiquidoMs,
+        passos: Array.isArray(ciclo.passos) ? ciclo.passos.map(function (p) { return Object.assign({}, p); }) : [],
+        totalParadasMs: totais.totalParadasMs,
+        totalBrutoMs: totais.totalBrutoMs,
+        totalLiquidoMs: totais.totalLiquidoMs,
         tempos: Object.assign({}, ciclo.tempos),
-        totalMs: tempoLiquidoMs
+        volumeM3: 60,
+        totalMs: totais.totalLiquidoMs
       };
+      passosPorCiclo.set(fechado.cicloChave, fechado.passos);
       historico.unshift(fechado);
       if (historico.length > 150) historico.length = 150;
+      ciclosDirty.add(fechado.cicloChave);
       return fechado;
+    }
+
+    function registrarIncompleto(ciclo, ts, motivo, situacaoRotulo) {
+      var totais = calcularTotaisCiclo(ciclo, 0, false);
+      var turnoAnt = ciclo.turnoChave || obterTurnoVinhaca(ciclo.iniciadoEm).chave;
+      var partesT = turnoAnt.split('|');
+      var dataOp = partesT[0] || obterTurnoVinhaca(ciclo.iniciadoEm).dataOperacional;
+      var codT = partesT[1] || obterTurnoVinhaca(ciclo.iniciadoEm).codigo;
+      var statusInc = totais.totalLiquidoMs > 0 ? 'incompleto' : 'parada_turno';
+      var chaveInc = (ciclo.cicloChave || gerarCicloChave(ciclo.numero, ciclo.iniciadoEm)) + (motivo === 'virada_turno' ? ('#' + codT) : '');
+      var registro = {
+        id: chaveInc,
+        cicloChave: chaveInc,
+        numero: ciclo.numero,
+        frota: ciclo.numero,
+        nome: ciclo.nome,
+        operador: ciclo.operador || '',
+        motorista: ciclo.operador || '',
+        cicloNumero: ciclo.cicloNumero,
+        dataOperacional: dataOp,
+        turnoCodigo: codT,
+        turnoChave: dataOp + '|' + codT,
+        status: statusInc,
+        cruzouTurno: motivo === 'virada_turno',
+        motivoIncompleto: motivo,
+        situacaoRotulo: situacaoRotulo || (motivo === 'virada_turno' ? 'Virada de Turno' : 'Viagem Incompleta'),
+        ultimaFase: ciclo.fase,
+        ultimoFundo: ciclo.fundoAtualRotulo || ciclo.fundoDestino || ciclo.localAtual || 'Campo',
+        fundoDestino: ciclo.fundoDestino || ciclo.fundoAtualRotulo || 'Campo',
+        localAtual: ciclo.localAtual || ciclo.fundoAtualRotulo || 'Campo',
+        tratorFrota: ciclo.tratorFrota || '',
+        iniciadoEm: ciclo.iniciadoEm,
+        encerradoEm: ts,
+        tempos: Object.assign({}, ciclo.tempos),
+        tempoProdutivoMs: totais.totalLiquidoMs,
+        totalLiquidoMs: totais.totalLiquidoMs,
+        totalParadasMs: totais.totalParadasMs,
+        totalBrutoMs: totais.totalBrutoMs,
+        paradas: totais.paradasVivas.slice(),
+        passos: Array.isArray(ciclo.passos) ? ciclo.passos.map(function (p) { return Object.assign({}, p); }) : []
+      };
+      if (statusInc === 'incompleto') {
+        var idxExist = incompletos.findIndex(function (x) { return x.cicloChave === registro.cicloChave; });
+        if (idxExist >= 0) incompletos[idxExist] = registro;
+        else incompletos.unshift(registro);
+        if (incompletos.length > 100) incompletos.length = 100;
+        passosPorCiclo.set(registro.cicloChave, registro.passos);
+        ciclosDirty.add(registro.cicloChave);
+      }
+      return registro;
     }
 
     function processarFrota(listaOuMapa, agoraTs) {
@@ -1251,7 +1862,6 @@
 
         var trator = (naUsinaCtx || naBaseCtx) ? null : encontrarTratorProximo(e, lista, ts);
 
-        // Se SGPA omitiu cdFazenda (ex.: caminhão parado em carreador/borda de talhão como 4616), infere Usina vs Base 14 vs Roça pelo GPS real
         if (!naUsinaCtx && !naBaseCtx && !emFundoRocaCtx) {
           var usinaRef = usinaFundo25Pos || (pos && distanciaKm(pos, CENTRO_USINA_REAL) <= 80 ? CENTRO_USINA_REAL : null);
           var baseRef = baseFundo14Pos || (pos && distanciaKm(pos, CENTRO_BASE14_REAL) <= 80 ? CENTRO_BASE14_REAL : null);
@@ -1288,6 +1898,11 @@
         }
 
         var ciclo = ativos.get(num);
+        // Guarda de relógio monotônico: nunca retrocede ultimoTs em pacotes fora de ordem
+        if (ciclo && ciclo.ultimoTs && ts < ciclo.ultimoTs) {
+          continue;
+        }
+
         var refBasePosCtx = baseFundo14Pos || (pos && distanciaKm(pos, CENTRO_BASE14_REAL) <= 80 ? CENTRO_BASE14_REAL : null);
         var dBaseAtual = (pos && refBasePosCtx)
           ? Number(distanciaKm(refBasePosCtx, pos).toFixed(2))
@@ -1304,40 +1919,120 @@
           distanciaMaxBaseKm: maxDistBaseCiclo
         });
 
+        var offline = estaOfflineChaveGeral(e, ts);
+        var infoPosto = detectarPostoCombustivel(e, cerca);
+        var apParada = detectarApontamentoParada(e, ts, cerca);
+        var ehParadaBase14Nova = ehParadaOperacionalNaBase14(novaFase, apParada, offline);
+        var fundoRotuloAtual = extrairFundoRotulo(e) || fundoInferido || (naUsinaCtx ? 'Fundo 25 — Usina' : (naBaseCtx ? 'Base Fundo 14' : ''));
+        var codFundoAtual = codF || (naUsinaCtx ? '25' : (naBaseCtx ? '14' : ''));
+        var localAtualCalc = novaFase === FASES.OFICINA_EXTERNA
+          ? 'Cidade · Oficina Externa (Terceiro)'
+          : (novaFase === FASES.LAVAGEM
+            ? (cerca && cerca.subTipo === 'lavagem' ? 'Usina · Lavador (929)' : 'Usina · Lavador')
+            : (novaFase === FASES.OFICINA_USINA
+              ? (cerca && cerca.subTipo === 'manutencao' ? ('Usina · ' + cerca.nome) : 'Usina · Oficina Mecânica')
+              : (naUsinaCtx
+                ? (cerca ? ('Usina · ' + cerca.nome) : (fundoRotuloAtual && codF === '25' ? fundoRotuloAtual : 'Fundo 25 — Usina'))
+                : (naBaseCtx ? (cerca ? cerca.nome : 'Base Fundo 14') : (fundoRotuloAtual || '')))));
+
+        var ctxLocalParada = {
+          fundoCodigo: codFundoAtual,
+          fundoRotulo: fundoRotuloAtual,
+          local: localAtualCalc,
+          cercaNome: cerca ? cerca.nome : '',
+          pos: pos
+        };
+
         if (!ciclo) {
           var nCiclo = (contadorCiclos.get(num) || 0) + 1;
           contadorCiclos.set(num, nCiclo);
           ciclo = criarCicloVazio(num, e.nome, nCiclo, ts, novaFase);
+          ciclo.fundoAtualCodigo = codFundoAtual;
+          ciclo.fundoAtualRotulo = fundoRotuloAtual;
+          ciclo.localAtual = localAtualCalc;
+          ciclo.cercaNome = cerca ? cerca.nome : '';
           var durIni = Math.min(
             8 * 3600 * 1000,
             Math.max(Number(e.operacaoDuracaoMs) || 0, (Number(e.vlTempoSec) || 0) * 1000)
           );
-          if (durIni > 0 && Object.prototype.hasOwnProperty.call(ciclo.tempos, novaFase)) {
-            ciclo.tempos[novaFase] = durIni;
+          if (durIni > 0) {
             ciclo.iniciadoEm = ts - durIni;
+            ciclo.cicloChave = gerarCicloChave(num, ciclo.iniciadoEm);
             ciclo.faseInicioTs = ts - durIni;
-            acumularParadaCiclo(ciclo, novaFase, durIni, detectarPostoCombustivel(e, cerca), detectarApontamentoParada(e, ts, cerca));
+            if (ehParadaBase14Nova) {
+              ciclo.tempoParadaBase14Ms += durIni;
+              acumularParadaCiclo(ciclo, novaFase, durIni, infoPosto, apParada, ts, ctxLocalParada, true);
+            } else if (Object.prototype.hasOwnProperty.call(ciclo.tempos, novaFase)) {
+              ciclo.tempos[novaFase] = durIni;
+              acumularParadaCiclo(ciclo, novaFase, durIni, infoPosto, apParada, ts, ctxLocalParada, false);
+            }
           }
           ativos.set(num, ciclo);
           mudou = true;
         } else {
           var delta = Math.max(0, Math.min(120 * 60 * 1000, ts - (ciclo.ultimoTs || ts)));
-          if (delta > 0 && Object.prototype.hasOwnProperty.call(ciclo.tempos, ciclo.fase)) {
-            ciclo.tempos[ciclo.fase] += delta;
-            acumularParadaCiclo(ciclo, ciclo.fase, delta, ciclo.postoAtual || ciclo.passouPosto, ciclo.apontamentoParada);
+          var estavaParadaBase14 = !!ciclo.paradaBase14Atual;
+          if (delta > 0) {
+            if (estavaParadaBase14) {
+              ciclo.tempoParadaBase14Ms = (ciclo.tempoParadaBase14Ms || 0) + delta;
+              acumularParadaCiclo(ciclo, ciclo.fase, delta, ciclo.postoAtual || ciclo.passouPosto, ciclo.paradaBase14Atual, ts, {
+                fundoCodigo: ciclo.fundoAtualCodigo || '14',
+                fundoRotulo: ciclo.fundoAtualRotulo || 'Base Fundo 14',
+                local: ciclo.localAtual || 'Base Fundo 14',
+                cercaNome: ciclo.cercaNome || '',
+                pos: ciclo.ultimaPos || pos
+              }, true);
+            } else if (Object.prototype.hasOwnProperty.call(ciclo.tempos, ciclo.fase)) {
+              ciclo.tempos[ciclo.fase] += delta;
+              acumularParadaCiclo(ciclo, ciclo.fase, delta, ciclo.postoAtual || ciclo.passouPosto, ciclo.apontamentoParada, ts, {
+                fundoCodigo: ciclo.fundoAtualCodigo,
+                fundoRotulo: ciclo.fundoAtualRotulo,
+                local: ciclo.localAtual,
+                cercaNome: ciclo.cercaNome,
+                pos: ciclo.ultimaPos || pos
+              }, false);
+            }
           }
           ciclo.ultimoTs = ts;
+
+          // Virada de turno (T1 -> T2 -> T3 -> T1): registra viagem incompleta no turno anterior se houve progresso produtivo
+          var turnoAtualTick = obterTurnoVinhaca(ts);
+          if (ciclo.turnoChave && ciclo.turnoChave !== turnoAtualTick.chave) {
+            var totVirada = calcularTotaisCiclo(ciclo, 0, false);
+            if (totVirada.totalLiquidoMs >= 60 * 1000 || ciclo.carregamentoConcluido || ciclo.descarregou) {
+              registrarIncompleto(ciclo, ts, 'virada_turno', 'Virada de Turno (' + ciclo.turnoCodigo + ' -> ' + turnoAtualTick.codigo + ')');
+              ciclo.cruzouTurno = true;
+            }
+            ciclo.turnoChave = turnoAtualTick.chave;
+            ciclo.turnoCodigo = turnoAtualTick.codigo;
+            ciclo.dataOperacional = turnoAtualTick.dataOperacional;
+            ciclo._dirty = true;
+            ciclosDirty.add(ciclo.cicloChave);
+            mudou = true;
+          }
 
           var retornouBase = (ciclo.descarregou || (ciclo.esteveEmVolta && (ciclo.distanciaMaxBaseKm || 0) >= 2.5)) &&
             (novaFase === FASES.AGUARDANDO_CARREGAMENTO || novaFase === FASES.CARREGANDO) &&
             ciclo.fase !== FASES.AGUARDANDO_CARREGAMENTO &&
             ciclo.fase !== FASES.CARREGANDO;
 
+          var viagemAbortada = !retornouBase &&
+            ciclo.carregamentoConcluido && !ciclo.descarregou &&
+            (ciclo.fase === FASES.OFICINA_USINA || ciclo.fase === FASES.OFICINA_EXTERNA || ciclo.fase === FASES.NA_USINA) &&
+            (novaFase === FASES.AGUARDANDO_CARREGAMENTO || novaFase === FASES.CARREGANDO);
+
           if (retornouBase) {
             eventosFechados.push(fecharCiclo(ciclo, ts));
             var proxNum = (contadorCiclos.get(num) || ciclo.cicloNumero) + 1;
             contadorCiclos.set(num, proxNum);
             ciclo = criarCicloVazio(num, e.nome, proxNum, ts, novaFase);
+            ativos.set(num, ciclo);
+            mudou = true;
+          } else if (viagemAbortada) {
+            registrarIncompleto(ciclo, ts, 'viagem_abortada', 'Viagem Interrompida antes da Descarga');
+            var proxNumAb = (contadorCiclos.get(num) || ciclo.cicloNumero) + 1;
+            contadorCiclos.set(num, proxNumAb);
+            ciclo = criarCicloVazio(num, e.nome, proxNumAb, ts, novaFase);
             ativos.set(num, ciclo);
             mudou = true;
           } else if (novaFase !== ciclo.fase) {
@@ -1382,6 +2077,8 @@
             }
             ciclo.fase = novaFase;
             ciclo.faseInicioTs = ts;
+            ciclo._dirty = true;
+            ciclosDirty.add(ciclo.cicloChave);
             mudou = true;
           }
         }
@@ -1390,10 +2087,12 @@
           ciclo.esteveEmVolta = true;
         }
 
+        var dPassoAtual = 0;
         if (pos) {
           if (ciclo.ultimaPos) {
             var dPasso = distanciaKm(ciclo.ultimaPos, pos);
             if (dPasso !== null && dPasso >= 0.005 && dPasso <= 15) {
+              dPassoAtual = dPasso;
               var rg = calcularRumoGraus(ciclo.ultimaPos, pos);
               if (rg !== null) {
                 ciclo.rumoGraus = rg;
@@ -1417,8 +2116,6 @@
           }
         }
 
-        var offline = estaOfflineChaveGeral(e, ts);
-        var infoPosto = detectarPostoCombustivel(e, cerca);
         if (novaFase === FASES.POSTO_COMBUSTIVEL && infoPosto) {
           ciclo.postoAtual = infoPosto;
           ciclo.passouPosto = {
@@ -1440,11 +2137,11 @@
           };
         }
 
-        var apParada = detectarApontamentoParada(e, ts, cerca);
         var emOficinaExternaOp = ehApontamentoOficinaExterna(e);
         var emManutencaoOp = ehApontamentoManutencao(e);
         ciclo.apontamentoParada = apParada;
-        ciclo.apontamentoUsina = apParada; // compatibilidade
+        ciclo.apontamentoUsina = apParada;
+        ciclo.paradaBase14Atual = ehParadaBase14Nova ? apParada : null;
         ciclo.emChuva = ehApontamentoChuva(e);
         ciclo.emLavagem = novaFase === FASES.LAVAGEM;
         ciclo.emOficinaExterna = novaFase === FASES.OFICINA_EXTERNA;
@@ -1453,6 +2150,8 @@
         ciclo.atrasoSeg = calcularAtrasoSeg(e, ts);
         ciclo.motor = e.motor === false ? false : (e.motor === true ? true : null);
         ciclo.naAreaUsina = !!naUsinaCtx;
+        ciclo.fundoAtualCodigo = codFundoAtual;
+        ciclo.fundoAtualRotulo = fundoRotuloAtual;
 
         var fundoRotulo = extrairFundoRotulo(e);
         if (!naUsinaCtx && !naBaseCtx && novaFase !== FASES.OFICINA_EXTERNA && fundoRotulo && codF !== '14' && codF !== '25') {
@@ -1503,21 +2202,8 @@
           ciclo.operador = opFormatado;
         }
         ciclo.cercaNome = cerca ? cerca.nome : '';
-        if (novaFase === FASES.OFICINA_EXTERNA) {
-          ciclo.localAtual = 'Cidade · Oficina Externa (Terceiro)';
-        } else if (novaFase === FASES.LAVAGEM) {
-          ciclo.localAtual = cerca && cerca.subTipo === 'lavagem' ? 'Usina · Lavador (929)' : 'Usina · Lavador';
-        } else if (novaFase === FASES.OFICINA_USINA) {
-          ciclo.localAtual = cerca && cerca.subTipo === 'manutencao' ? ('Usina · ' + cerca.nome) : 'Usina · Oficina Mecânica';
-        } else if (naUsinaCtx) {
-          ciclo.localAtual = cerca ? ('Usina · ' + cerca.nome) : (fundoRotulo && codF === '25' ? fundoRotulo : 'Fundo 25 — Usina');
-        } else if (naBaseCtx) {
-          ciclo.localAtual = cerca ? cerca.nome : 'Base Fundo 14';
-        } else {
-          ciclo.localAtual = fundoRotulo || fundoInferido || '';
-        }
+        ciclo.localAtual = localAtualCalc;
 
-        // Alerta de manutenção FORA DA USINA (ex.: quebrou na Roça, Rodovia ou Base Fundo 14 — distinto da Oficina Externa na Cidade 948)
         ciclo.alertaManutencaoForaUsina = !!(emManutencaoOp && !emOficinaExternaOp && !naUsinaCtx && novaFase !== FASES.OFICINA_USINA && novaFase !== FASES.OFICINA_EXTERNA);
         ciclo.alertaManutencaoLocal = ciclo.alertaManutencaoForaUsina
           ? (ciclo.localAtual || ciclo.fundoDestino || (naBaseCtx ? 'Base Fundo 14' : 'Fora da Usina'))
@@ -1525,6 +2211,30 @@
 
         ciclo.idEquipamento = e.id != null ? String(e.id) : num;
         ciclo.nome = e.nome || ciclo.nome;
+
+        // Registra ou atualiza passo cronológico real (cada mudança de fase/parada/fundo)
+        var ehParadaPasso = Boolean(FASES_PARADA[novaFase] || ehParadaBase14Nova);
+        var descParPasso = ehParadaPasso ? descreverParadaParaCiclo(novaFase, infoPosto, apParada) : null;
+        var locPasso = resolverContextoLocalParada(novaFase, ciclo, ctxLocalParada);
+        registrarOuAtualizarPasso(ciclo, {
+          fase: novaFase,
+          ehParada: ehParadaPasso,
+          paradaTipo: descParPasso ? descParPasso.tipo : '',
+          paradaCodigo: descParPasso ? descParPasso.codigo : '',
+          paradaRotulo: descParPasso ? descParPasso.rotulo : '',
+          operacao: ciclo.operacao,
+          fundoCodigo: locPasso.fundoCodigo,
+          fundoRotulo: locPasso.fundoRotulo,
+          localDesc: locPasso.local,
+          cercaNome: locPasso.cercaNome,
+          tratorFrota: ciclo.tratorFrota || '',
+          motorista: ciclo.operador || '',
+          vel: ciclo.velocidade,
+          offline: offline,
+          pos: pos,
+          inicioEmOverride: ciclo.passos.length === 0 ? ciclo.iniciadoEm : ts
+        }, ts, dPassoAtual);
+        passosPorCiclo.set(ciclo.cicloChave, ciclo.passos);
       }
 
       // Prune automático de frotas órfãs (> 12h sem leitura em uma consulta completa de frota)
@@ -1542,6 +2252,7 @@
       return {
         ativos: obterAtivos(ts),
         historico: historico.slice(),
+        incompletos: incompletos.slice(),
         historicoPosto: historicoPosto.slice(),
         historicoLavador: historicoLavador.slice(),
         fechadosAgora: eventosFechados
@@ -1553,14 +2264,12 @@
       var out = [];
       ativos.forEach(function (c) {
         var extra = Math.max(0, Math.min(120 * 60 * 1000, ts - (c.ultimoTs || ts)));
-        var temposVivos = Object.assign({}, c.tempos);
-        if (Object.prototype.hasOwnProperty.call(temposVivos, c.fase)) {
-          temposVivos[c.fase] += extra;
-        }
-        var totalMs = Object.keys(temposVivos).reduce(function (acc, k) {
-          return acc + (Number(temposVivos[k]) || 0);
-        }, 0);
-        var tempoFaseAtualMs = temposVivos[c.fase] || 0;
+        var ehParBase14 = !!c.paradaBase14Atual;
+        var totais = calcularTotaisCiclo(c, extra, ehParBase14);
+        var temposVivos = totais.temposVivos;
+        var tempoFaseAtualMs = ehParBase14
+          ? ((c.tempoParadaBase14Ms || 0) + extra)
+          : (temposVivos[c.fase] || 0);
         var progressoFase = 0.5;
         if (c.fase === FASES.CARREGANDO) {
           progressoFase = Math.min(1, tempoFaseAtualMs / (22 * 60 * 1000));
@@ -1619,8 +2328,12 @@
 
         out.push(Object.assign({}, c, {
           temposVivos: temposVivos,
+          paradas: totais.paradasVivas,
           tempoFaseAtualMs: tempoFaseAtualMs,
-          totalMs: totalMs,
+          totalLiquidoMs: totais.totalLiquidoMs,
+          totalParadasMs: totais.totalParadasMs,
+          totalBrutoMs: totais.totalBrutoMs,
+          totalMs: totais.totalLiquidoMs,
           progressoFase: progressoFase,
           alertaCarregamento: c.fase === FASES.CARREGANDO && tempoFaseAtualMs >= LIMITE_CARREGAMENTO_MIN * 60 * 1000,
           alertaLavagem: alertaLavagem,
@@ -1640,12 +2353,208 @@
       return out;
     }
 
+    function obterIncompletos(filtro) {
+      var f = filtro && typeof filtro === 'object' ? filtro : {};
+      var res = incompletos.slice();
+      if (f.incluirAtivos) {
+        obterAtivos(f.agoraTs).forEach(function (a) {
+          if (a.totalLiquidoMs > 0 || a.carregamentoConcluido || a.descarregou) {
+            res.push({
+              id: a.cicloChave,
+              cicloChave: a.cicloChave,
+              numero: a.numero,
+              frota: a.numero,
+              motorista: a.operador || '',
+              operador: a.operador || '',
+              cicloNumero: a.cicloNumero,
+              dataOperacional: a.dataOperacional,
+              turnoCodigo: a.turnoCodigo,
+              turnoChave: a.turnoChave,
+              status: 'em_andamento',
+              motivoIncompleto: 'em_curso_turno',
+              situacaoRotulo: 'Em Andamento (' + (a.metaFase ? a.metaFase.curto : a.fase) + ')',
+              ultimaFase: a.fase,
+              ultimoFundo: a.fundoAtualRotulo || a.fundoDestino || a.localAtual || 'Campo',
+              localAtual: a.localAtual || '',
+              iniciadoEm: a.iniciadoEm,
+              tempoProdutivoMs: a.totalLiquidoMs,
+              totalLiquidoMs: a.totalLiquidoMs,
+              totalParadasMs: a.totalParadasMs,
+              totalBrutoMs: a.totalBrutoMs,
+              paradas: a.paradas || []
+            });
+          }
+        });
+      }
+      if (f.turnoCodigo && f.turnoCodigo !== 'todos') {
+        res = res.filter(function (x) { return x.turnoCodigo === f.turnoCodigo; });
+      }
+      return res;
+    }
+
+    function obterPassosCiclo(chaveOuFrota) {
+      var key = String(chaveOuFrota || '').trim();
+      if (!key) return [];
+      if (passosPorCiclo.has(key)) return passosPorCiclo.get(key).slice();
+      var ativo = ativos.get(key);
+      if (ativo && Array.isArray(ativo.passos)) return ativo.passos.slice();
+      var hist = historico.find(function (h) { return h.cicloChave === key || h.id === key || h.numero === key; });
+      if (hist && Array.isArray(hist.passos)) return hist.passos.slice();
+      var inc = incompletos.find(function (h) { return h.cicloChave === key || h.id === key || h.numero === key; });
+      if (inc && Array.isArray(inc.passos)) return inc.passos.slice();
+      return [];
+    }
+
+    function gerarRelatorioSupervisao(opcoesRel) {
+      var o = opcoesRel && typeof opcoesRel === 'object' ? opcoesRel : {};
+      var incs = obterIncompletos({ incluirAtivos: o.incluirEmAndamento !== false, agoraTs: o.agoraTs });
+      var passosAll = [];
+      if (o.incluirPassos) {
+        historico.concat(incs).forEach(function (c) {
+          var ps = Array.isArray(c.passos) ? c.passos : obterPassosCiclo(c.cicloChave);
+          ps.forEach(function (p) { passosAll.push(p); });
+        });
+      }
+      return calcularResumoTurnos(historico, incs, Object.assign({}, o, { passos: passosAll }));
+    }
+
+    function serializarCicloParaBanco(c, statusForcado) {
+      var totais = c.status === 'fechado' || c.status === 'incompleto'
+        ? { totalLiquidoMs: c.totalLiquidoMs, totalParadasMs: c.totalParadasMs, totalBrutoMs: c.totalBrutoMs, paradasVivas: c.paradas || [] }
+        : calcularTotaisCiclo(c, 0, false);
+      return {
+        cicloChave: c.cicloChave || gerarCicloChave(c.numero, c.iniciadoEm),
+        frota: c.numero || c.frota,
+        motorista: c.operador || c.motorista || '',
+        cicloNumero: c.cicloNumero || 1,
+        dataOperacional: c.dataOperacional || obterTurnoVinhaca(c.iniciadoEm).dataOperacional,
+        turnoCodigo: c.turnoCodigo || obterTurnoVinhaca(c.iniciadoEm).codigo,
+        turnoChave: c.turnoChave || obterTurnoVinhaca(c.iniciadoEm).chave,
+        status: statusForcado || c.status || 'em_andamento',
+        cruzouTurno: Boolean(c.cruzouTurno),
+        motivoIncompleto: c.motivoIncompleto || '',
+        ultimaFase: c.ultimaFase || c.fase || '',
+        fundoDestino: c.fundoDestino || '',
+        ultimoFundo: c.ultimoFundo || c.fundoAtualRotulo || c.fundoDestino || '',
+        localAtual: c.localAtual || '',
+        tratorFrota: c.tratorFrota || '',
+        tratorOperador: c.tratorOperador || '',
+        iniciadoEm: c.iniciadoEm,
+        encerradoEm: c.encerradoEm || null,
+        tempos: {
+          aguardando_carregamento: Number(c.tempos && c.tempos.aguardando_carregamento) || 0,
+          carregando: Number(c.tempos && c.tempos.carregando) || 0,
+          ida_carregado: Number(c.tempos && c.tempos.ida_carregado) || 0,
+          aguardando_descarregamento: Number(c.tempos && c.tempos.aguardando_descarregamento) || 0,
+          descarregando: Number(c.tempos && c.tempos.descarregando) || 0,
+          volta_vazio: Number(c.tempos && c.tempos.volta_vazio) || 0
+        },
+        totalLiquidoMs: totais.totalLiquidoMs,
+        totalParadasMs: totais.totalParadasMs,
+        totalBrutoMs: totais.totalBrutoMs,
+        volumeM3: Number(c.volumeM3) || 60,
+        paradas: (totais.paradasVivas || []).slice(0, 30)
+      };
+    }
+
+    function extrairLoteBanco(opcoesLote) {
+      var o = opcoesLote && typeof opcoesLote === 'object' ? opcoesLote : {};
+      var forcarTodos = Boolean(o.todos);
+      var ciclosOut = [];
+      var passosOut = [];
+      var vistos = new Set();
+
+      function adicionar(c, st) {
+        var chave = c.cicloChave || gerarCicloChave(c.numero, c.iniciadoEm);
+        if (vistos.has(chave)) return;
+        if (!forcarTodos && !ciclosDirty.has(chave) && !c._dirty) return;
+        vistos.add(chave);
+        ciclosOut.push(serializarCicloParaBanco(c, st));
+        var ps = Array.isArray(c.passos) ? c.passos : (passosPorCiclo.get(chave) || []);
+        ps.slice(-20).forEach(function (p) {
+          if (passosOut.length < 80) passosOut.push(Object.assign({}, p));
+        });
+      }
+
+      historico.slice(0, 15).forEach(function (h) { adicionar(h, 'fechado'); });
+      incompletos.slice(0, 10).forEach(function (inc) { adicionar(inc, 'incompleto'); });
+      ativos.forEach(function (a) { if (ciclosOut.length < 30) adicionar(a, 'em_andamento'); });
+
+      return {
+        subacao: 'registrar_lote',
+        ciclos: ciclosOut.slice(0, 30),
+        passos: passosOut.slice(0, 80)
+      };
+    }
+
+    function marcarLoteSincronizado(ack) {
+      var chaves = ack && Array.isArray(ack.ciclos)
+        ? ack.ciclos.map(function (c) { return c.cicloChave || c; })
+        : Array.from(ciclosDirty);
+      chaves.forEach(function (k) { ciclosDirty.delete(k); });
+      ativos.forEach(function (a) { a._dirty = false; });
+    }
+
+    function hidratarDoBanco(respostaTurno) {
+      if (!respostaTurno || typeof respostaTurno !== 'object') return false;
+      var alterou = false;
+      if (Array.isArray(respostaTurno.fechados)) {
+        respostaTurno.fechados.forEach(function (f) {
+          if (!f || !f.cicloChave) return;
+          var idx = historico.findIndex(function (h) { return h.cicloChave === f.cicloChave; });
+          var normF = Object.assign({
+            id: f.cicloChave,
+            numero: f.frota || f.numero,
+            frota: f.frota || f.numero,
+            operador: f.motorista || f.operador || '',
+            motorista: f.motorista || f.operador || '',
+            totalMs: f.totalLiquidoMs
+          }, f);
+          if (idx >= 0) {
+            if ((f.encerradoEm || 0) >= (historico[idx].encerradoEm || 0)) {
+              historico[idx] = Object.assign({}, historico[idx], normF);
+              alterou = true;
+            }
+          } else {
+            historico.push(normF);
+            alterou = true;
+          }
+        });
+        historico.sort(function (a, b) { return (b.encerradoEm || 0) - (a.encerradoEm || 0); });
+        if (historico.length > 150) historico.length = 150;
+      }
+      if (Array.isArray(respostaTurno.incompletos)) {
+        respostaTurno.incompletos.forEach(function (inc) {
+          if (!inc || !inc.cicloChave) return;
+          var idxI = incompletos.findIndex(function (x) { return x.cicloChave === inc.cicloChave; });
+          var normI = Object.assign({
+            id: inc.cicloChave,
+            numero: inc.frota || inc.numero,
+            frota: inc.frota || inc.numero,
+            operador: inc.motorista || inc.operador || '',
+            motorista: inc.motorista || inc.operador || '',
+            tempoProdutivoMs: inc.totalLiquidoMs || 0
+          }, inc);
+          if (idxI >= 0) incompletos[idxI] = Object.assign({}, incompletos[idxI], normI);
+          else incompletos.push(normI);
+          alterou = true;
+        });
+        incompletos.sort(function (a, b) { return (b.encerradoEm || b.iniciadoEm || 0) - (a.encerradoEm || a.iniciadoEm || 0); });
+        if (incompletos.length > 100) incompletos.length = 100;
+      }
+      if (alterou) salvar();
+      return alterou;
+    }
+
     function limpar() {
       ativos.clear();
       historico.length = 0;
+      incompletos.length = 0;
       historicoPosto.length = 0;
       historicoLavador.length = 0;
       contadorCiclos.clear();
+      passosPorCiclo.clear();
+      ciclosDirty.clear();
       if (persistir) {
         try {
           localStorage.removeItem(STORAGE_KEY);
@@ -1658,6 +2567,12 @@
       processarFrota: processarFrota,
       obterAtivos: obterAtivos,
       obterHistorico: function () { return historico.slice(); },
+      obterIncompletos: obterIncompletos,
+      obterPassosCiclo: obterPassosCiclo,
+      gerarRelatorioSupervisao: gerarRelatorioSupervisao,
+      extrairLoteBanco: extrairLoteBanco,
+      marcarLoteSincronizado: marcarLoteSincronizado,
+      hidratarDoBanco: hidratarDoBanco,
       obterHistoricoPosto: function () { return historicoPosto.slice(); },
       obterHistoricoLavador: function () { return historicoLavador.slice(); },
       limpar: limpar
@@ -1934,6 +2849,7 @@
         return {
           ativos: simTracker.obterAtivos(simTs),
           historico: simTracker.obterHistorico(),
+          incompletos: simTracker.obterIncompletos({ incluirAtivos: false }),
           historicoPosto: simTracker.obterHistoricoPosto(),
           historicoLavador: simTracker.obterHistoricoLavador(),
           tratores: tratoresSim.map(function (t) { return resumirTrator(t, simTs); })
@@ -1945,6 +2861,7 @@
   return {
     FASES: FASES,
     FASE_META: FASE_META,
+    TURNO_DEFS: TURNO_DEFS,
     CERCAS_BRANCO_PERES: CERCAS_BRANCO_PERES,
     CENTRO_USINA_REAL: CENTRO_USINA_REAL,
     CENTRO_BASE14_REAL: CENTRO_BASE14_REAL,
@@ -1958,6 +2875,9 @@
     LIMITE_OFFLINE_SEG: LIMITE_OFFLINE_SEG,
     HISTERESE_TRANSITO_MS: HISTERESE_TRANSITO_MS,
     EXPIRACAO_ORFAO_MS: EXPIRACAO_ORFAO_MS,
+    obterTurnoVinhaca: obterTurnoVinhaca,
+    gerarCicloChave: gerarCicloChave,
+    calcularResumoTurnos: calcularResumoTurnos,
     formatarNomeMotorista: formatarNomeMotorista,
     coordsDoEquipamento: coordsDoEquipamento,
     calcularRumoGraus: calcularRumoGraus,

@@ -708,8 +708,13 @@
         nome: e.nome ? String(e.nome).slice(0, 60) : '',
         tipo: e.tipo ? String(e.tipo).slice(0, 40) : '',
         grupoEquipamento: e.grupoEquipamento ? String(e.grupoEquipamento).slice(0, 48) : '',
+        cdOperacao: e.cdOperacao != null ? String(e.cdOperacao).slice(0, 12) : '',
         operacao: e.operacao ? String(e.operacao).slice(0, 64) : '',
+        grupoOperacao: e.grupoOperacao ? String(e.grupoOperacao).slice(0, 48) : '',
         operador: e.operador ? String(e.operador).slice(0, 48) : '',
+        estadoTxt: e.estadoTxt ? String(e.estadoTxt).slice(0, 40) : '',
+        cdEstado: e.cdEstado != null ? String(e.cdEstado).slice(0, 12) : '',
+        ativo: e.ativo != null ? String(e.ativo).slice(0, 8) : '',
         cdFazenda: e.cdFazenda ? String(e.cdFazenda).slice(0, 12) : '',
         descFazenda: e.descFazenda ? String(e.descFazenda).slice(0, 48) : '',
         local: e.local ? String(e.local).slice(0, 56) : '',
@@ -718,6 +723,7 @@
         motor: e.motor === false ? false : (e.motor === true ? true : null),
         atraso: e.atraso != null && Number.isFinite(Number(e.atraso)) ? Math.round(Number(e.atraso)) : null,
         tsEquipamento: Number(e.tsEquipamento) || 0,
+        vlTempoSec: Number(e.vlTempoSec) || 0,
         operacaoDuracaoMs: Number(e.operacaoDuracaoMs) || 0,
         lat: typeof e.lat === 'number' && Number.isFinite(e.lat) ? Number(e.lat.toFixed(5)) : null,
         lon: typeof e.lon === 'number' && Number.isFinite(e.lon) ? Number(e.lon.toFixed(5)) : null,
@@ -725,6 +731,204 @@
       });
     }
     return out;
+  }
+
+  /* ── Persistência Real no Banco Supabase (?acao=vinhaca_db) ───────────────────────────────
+   * Só dispara quando o painel da Vinhaça está ABERTO e em Telemetria Real (jamais passivo no boot
+   * do index.html e jamais envia dados em Modo Simulação). */
+  var vhDbRev = 0;
+  var vhDbVia = 'local';
+  var vhDbMigracaoPendente = false;
+  var vhDbUltimoEnvioTs = 0;
+  var vhDbEnvioTimer = null;
+  var vhDbPollTimer = null;
+  var vhDbFalhas = 0;
+  var vhDbUltimoSyncTxt = 'Aguardando banco';
+  var vhSupervisaoFiltroTurno = 'ao_vivo'; // 'ao_vivo' | 'T1' | 'T2' | 'T3' | 'dia'
+  var vhSupervisaoData = (TrackerMod && typeof TrackerMod.obterTurnoVinhaca === 'function')
+    ? TrackerMod.obterTurnoVinhaca(Date.now()).dataOperacional
+    : new Date().toISOString().slice(0, 10);
+  var vhRelatorioRemoto = null;
+  var vhRelatorioRemotoChave = '';
+  var vhRelatorioCarregando = false;
+
+  function headersApiVinhaca(comJson) {
+    var h = { accept: 'application/json' };
+    if (comJson) h['content-type'] = 'application/json';
+    if (typeof window !== 'undefined' && window.__APP_KEY) h['x-app-key'] = String(window.__APP_KEY);
+    return h;
+  }
+
+  function atualizarBadgeDbSync() {
+    if (!overlayEl) return;
+    var pill = overlayEl.querySelector('#vh-db-sync-pill');
+    if (!pill) return;
+    pill.className = 'vh-db-pill ' + (vhDbVia === 'supabase_rpc' ? 'ok' : (vhDbVia === 'memoria_borda' ? 'warn' : 'local'));
+    if (modoSimulacao) {
+      pill.textContent = '🎮 Banco pausado (Simulação)';
+      pill.title = 'Modo Simulação 3D não grava no banco de dados de produção.';
+      return;
+    }
+    if (vhDbVia === 'supabase_rpc') {
+      pill.textContent = '🗄️ Supabase Real · ' + vhDbUltimoSyncTxt;
+      pill.title = 'Ciclos, paradas com fundo e passos cronológicos persistidos no Supabase.';
+    } else if (vhDbVia === 'memoria_borda') {
+      pill.textContent = vhDbMigracaoPendente ? '🗄️ Borda (aplicar SQL)' : ('🗄️ Borda Ativa · ' + vhDbUltimoSyncTxt);
+      pill.title = vhDbMigracaoPendente
+        ? 'Funcionando em cache de borda — aplique a migração SQL pwa_vinhaca_rpc no Supabase para persistência permanente.'
+        : 'Sincronizado via cache de borda.';
+    } else {
+      pill.textContent = '💾 Local · ' + vhDbUltimoSyncTxt;
+      pill.title = 'Armazenamento local ativo; sincronizará com o banco assim que disponível.';
+    }
+  }
+
+  function enviarLoteVinhacaDb(forcarTodos) {
+    if (vhDbEnvioTimer) {
+      clearTimeout(vhDbEnvioTimer);
+      vhDbEnvioTimer = null;
+    }
+    if (!aberto || modoSimulacao || typeof fetch !== 'function' || vhDbFalhas >= 4) return;
+    if (typeof trackerReal.extrairLoteBanco !== 'function') return;
+    var lote = trackerReal.extrairLoteBanco({ todos: Boolean(forcarTodos) });
+    if (!lote || (!lote.ciclos.length && !lote.passos.length)) return;
+    lote.origem = syncVhDeviceId;
+    vhDbUltimoEnvioTs = Date.now();
+
+    fetch(SESSION_ENDPOINT + '?acao=vinhaca_db', {
+      method: 'POST',
+      headers: headersApiVinhaca(true),
+      body: JSON.stringify(lote)
+    }).then(function (r) {
+      if (r.status === 404) { vhDbFalhas = 5; return null; }
+      return r.ok ? r.json().catch(function () { return null; }) : null;
+    }).then(function (j) {
+      if (j && j.ok) {
+        vhDbFalhas = 0;
+        vhDbVia = j.via || 'memoria_borda';
+        vhDbMigracaoPendente = Boolean(j.migracaoPendente);
+        if (Number(j.rev) > vhDbRev) vhDbRev = Number(j.rev);
+        if (typeof trackerReal.marcarLoteSincronizado === 'function') {
+          trackerReal.marcarLoteSincronizado(lote);
+        }
+        var dNow = new Date();
+        vhDbUltimoSyncTxt = (dNow.getHours() < 10 ? '0' : '') + dNow.getHours() + ':' + (dNow.getMinutes() < 10 ? '0' : '') + dNow.getMinutes();
+        atualizarBadgeDbSync();
+      }
+    }).catch(function () {
+      vhDbFalhas += 1;
+      atualizarBadgeDbSync();
+    });
+  }
+
+  function agendarGravacaoVinhacaDb(urgente) {
+    if (!aberto || modoSimulacao || vhDbFalhas >= 4) return;
+    var elapsed = Date.now() - vhDbUltimoEnvioTs;
+    var espera = urgente ? 1500 : Math.max(4000, 45000 - elapsed);
+    if (vhDbEnvioTimer && !urgente) return;
+    if (vhDbEnvioTimer) clearTimeout(vhDbEnvioTimer);
+    vhDbEnvioTimer = setTimeout(function () { enviarLoteVinhacaDb(false); }, espera);
+  }
+
+  function puxarTurnoVinhacaDb(forcar) {
+    if (!aberto || modoSimulacao || typeof fetch !== 'function' || vhDbFalhas >= 4) return;
+    var turnoAtual = TrackerMod.obterTurnoVinhaca(Date.now());
+    var url = SESSION_ENDPOINT + '?acao=vinhaca_db&op=turno&turnoChave=' + encodeURIComponent(turnoAtual.chave) +
+      '&sinceRev=' + encodeURIComponent(String(forcar ? 0 : vhDbRev));
+    fetch(url, { method: 'GET', headers: headersApiVinhaca(false) })
+      .then(function (r) {
+        if (r.status === 404) { vhDbFalhas = 5; return null; }
+        return r.ok ? r.json().catch(function () { return null; }) : null;
+      })
+      .then(function (j) {
+        if (!j || !j.ok) return;
+        vhDbFalhas = 0;
+        vhDbVia = j.via || 'memoria_borda';
+        vhDbMigracaoPendente = Boolean(j.migracaoPendente);
+        if (Number(j.rev) > vhDbRev) vhDbRev = Number(j.rev);
+        if (!j.unchanged && typeof trackerReal.hidratarDoBanco === 'function') {
+          var mudouH = trackerReal.hidratarDoBanco(j);
+          if (mudouH && aberto) renderizar();
+        }
+        var dNow = new Date();
+        vhDbUltimoSyncTxt = (dNow.getHours() < 10 ? '0' : '') + dNow.getHours() + ':' + (dNow.getMinutes() < 10 ? '0' : '') + dNow.getMinutes();
+        atualizarBadgeDbSync();
+      })
+      .catch(function () { vhDbFalhas += 1; });
+  }
+
+  function iniciarSyncVinhacaDb() {
+    if (modoSimulacao || !aberto) return;
+    puxarTurnoVinhacaDb(true);
+    if (vhDbPollTimer) clearInterval(vhDbPollTimer);
+    vhDbPollTimer = setInterval(function () {
+      if (!aberto || modoSimulacao || (typeof document !== 'undefined' && document.hidden)) return;
+      puxarTurnoVinhacaDb(false);
+      agendarGravacaoVinhacaDb(false);
+    }, 30000);
+  }
+
+  function pararSyncVinhacaDb() {
+    if (vhDbPollTimer) { clearInterval(vhDbPollTimer); vhDbPollTimer = null; }
+    if (vhDbEnvioTimer) { clearTimeout(vhDbEnvioTimer); vhDbEnvioTimer = null; }
+  }
+
+  function buscarRelatorioSupervisaoAsync(opcoesRel) {
+    var o = opcoesRel && typeof opcoesRel === 'object' ? opcoesRel : {};
+    var hojeOp = TrackerMod.obterTurnoVinhaca(Date.now()).dataOperacional;
+    var dIni = o.dataInicio || vhSupervisaoData || hojeOp;
+    var dFim = o.dataFim || dIni;
+    var turnoFil = o.turno || 'todos';
+    var incluirPassos = Boolean(o.incluirPassos);
+
+    function gerarLocal() {
+      var trk = modoSimulacao && simulador ? null : trackerReal;
+      if (trk && typeof trk.gerarRelatorioSupervisao === 'function') {
+        return trk.gerarRelatorioSupervisao({
+          dataInicio: dIni,
+          dataFim: dFim,
+          turnoFiltro: turnoFil,
+          incluirPassos: incluirPassos,
+          incluirEmAndamento: true,
+          via: modoSimulacao ? 'simulacao_3d' : 'local_tracker',
+          origemRotulo: modoSimulacao ? 'Simulação 3D (Demonstração)' : 'Telemetria Local'
+        });
+      }
+      var estSim = simulador ? simulador.obterEstado() : { ativos: [], historico: [], incompletos: [] };
+      return TrackerMod.calcularResumoTurnos(estSim.historico || [], estSim.incompletos || [], {
+        dataInicio: dIni,
+        dataFim: dFim,
+        turnoFiltro: turnoFil,
+        via: 'simulacao_3d',
+        origemRotulo: 'Simulação 3D'
+      });
+    }
+
+    if (modoSimulacao || typeof fetch !== 'function' || vhDbFalhas >= 4) {
+      return Promise.resolve(gerarLocal());
+    }
+
+    var url = SESSION_ENDPOINT + '?acao=vinhaca_db&op=relatorio' +
+      '&dataInicio=' + encodeURIComponent(dIni) +
+      '&dataFim=' + encodeURIComponent(dFim) +
+      '&turno=' + encodeURIComponent(turnoFil) +
+      '&passos=' + (incluirPassos ? '1' : '0');
+
+    return fetch(url, { method: 'GET', headers: headersApiVinhaca(false) })
+      .then(function (r) { return r.ok ? r.json().catch(function () { return null; }) : null; })
+      .then(function (j) {
+        if (j && j.ok && j.kpisGerais) {
+          // Se o banco ainda não tem dados do dia atual mas o tracker local tem, faz fallback para o local
+          var localRel = gerarLocal();
+          if ((j.kpisGerais.ciclosFechados || 0) === 0 && (j.kpisGerais.viagensIncompletas || 0) === 0 &&
+              ((localRel.kpisGerais.ciclosFechados || 0) > 0 || (localRel.kpisGerais.viagensIncompletas || 0) > 0)) {
+            return localRel;
+          }
+          return j;
+        }
+        return gerarLocal();
+      })
+      .catch(function () { return gerarLocal(); });
   }
 
   function agendarPublicacaoVinhacaSync(lista, urgente) {
@@ -973,7 +1177,9 @@
     div.innerHTML = [
       '<header class="vh-head">',
       '  <div class="vh-title-wrap">',
+      '    <img class="vh-brand-logo" src="/logo-branco-peres.png" alt="Branco Peres" onerror="this.src=\'/icons/logo.png\';this.onerror=null">',
       '    <span id="vh-modo-badge" class="vh-badge-live"><span class="vh-dot"></span><span id="vh-modo-txt">AO VIVO · SGPA</span></span>',
+      '    <span id="vh-db-sync-pill" class="vh-db-pill local" title="Status de persistência de ciclos, paradas e passos no banco de dados">💾 Local</span>',
       '    <span id="vh-clock-pill" class="vh-clock-pill" title="Horário de Brasília (Usina Branco Peres) e status da telemetria">🕒 --:--</span>',
       '    <div>',
       '      <h1 class="vh-title">🧪 Monitoramento Transporte Vinhaça</h1>',
@@ -981,6 +1187,7 @@
       '    </div>',
       '  </div>',
       '  <div class="vh-controls">',
+      '    <button type="button" id="vh-btn-relatorio-pdf" class="vh-btn vh-btn-pdf" title="Exportar Relatório Executivo de Supervisão em PDF com logotipo Branco Peres">📄 Relatório PDF</button>',
       '    <button type="button" id="vh-btn-real" class="vh-btn ativo">📡 Telemetria Real</button>',
       '    <button type="button" id="vh-btn-refresh" class="vh-btn" title="Buscar leitura ao vivo do SGPA agora">🔄 Atualizar</button>',
       '    <button type="button" id="vh-btn-sim" class="vh-btn">🎮 Simular 3D</button>',
@@ -1174,6 +1381,22 @@
       '  </div>',
       '  <!-- FAIXA 2.5: COCKPIT DE TELEMETRIA AVANÇADA EM TEMPO REAL (MODO SIMULAÇÃO / SGPA REAL) -->',
       '  <section class="vh-cockpit-panel" id="vh-cockpit-panel" aria-label="Cockpit de Telemetria Avançada do Veículo Selecionado"></section>',
+      '  <!-- FAIXA 2.8: BARRA DE SUPERVISÃO POR TURNO (T1/T2/T3) E MÉDIAS LÍQUIDAS -->',
+      '  <section class="vh-supervisao-bar" id="vh-supervisao-bar" aria-label="Supervisão por Turno e Médias de Viagem">',
+      '    <div class="vh-sup-controls">',
+      '      <span class="vh-sup-label">📊 Supervisão por Turno</span>',
+      '      <input type="date" id="vh-sup-data" class="vh-sup-date" value="' + esc(vhSupervisaoData) + '" aria-label="Data operacional">',
+      '      <div class="vh-sup-pills" role="group" aria-label="Filtro de Turno">',
+      '        <button type="button" class="vh-sup-pill ativo" data-sup-turno="ao_vivo">⚡ Ao Vivo</button>',
+      '        <button type="button" class="vh-sup-pill" data-sup-turno="T1">T1 (07h–15h)</button>',
+      '        <button type="button" class="vh-sup-pill" data-sup-turno="T2">T2 (15h–23h)</button>',
+      '        <button type="button" class="vh-sup-pill" data-sup-turno="T3">T3 (23h–07h)</button>',
+      '        <button type="button" class="vh-sup-pill" data-sup-turno="dia">📅 Dia Completo</button>',
+      '      </div>',
+      '      <button type="button" class="vh-btn vh-btn-pdf sm" id="vh-btn-abrir-pdf-bar">📄 Exportar PDF</button>',
+      '    </div>',
+      '    <div class="vh-turno-resumo-grid" id="vh-turno-resumo-grid"></div>',
+      '  </section>',
       '  <div class="vh-grid-bottom" id="vh-grid-bottom">',
       '    <section class="vh-card" id="vh-card-ativos">',
       '      <h3><span>🚛 Frota Transporte de Vinhaça em Ciclo</span><span class="vh-card-head-actions"><span id="vh-ativos-count">0</span><button type="button" class="vh-card-min-btn" id="vh-btn-min-ativos" data-toggle-ativos="1" title="Minimizar ou expandir tabela de Frota em Ciclo">— Minimizar</button></span></h3>',
@@ -1183,6 +1406,49 @@
       '      <h3><span>🏁 Ciclos Fechados no Turno (Líquido s/ Paradas)</span><span class="vh-card-head-actions"><span id="vh-hist-count">0</span><button type="button" class="vh-card-min-btn" id="vh-btn-min-hist" data-toggle-hist="1" title="Minimizar ou expandir tabela de Ciclos Fechados">— Minimizar</button></span></h3>',
       '      <div class="vh-table-wrap" id="vh-tabela-hist"></div>',
       '    </section>',
+      '  </div>',
+      '  <!-- FAIXA 3: VIAGENS INCOMPLETAS POR TURNO & ANÁLISE DE PARADAS POR FUNDO -->',
+      '  <div class="vh-supervisao-panel" id="vh-supervisao-panel">',
+      '    <section class="vh-card" id="vh-card-incompletos">',
+      '      <h3><span>⏳ Viagens Incompletas nos Turnos</span><span class="vh-card-head-actions"><span id="vh-incompletos-count">0</span></span></h3>',
+      '      <div class="vh-table-wrap" id="vh-tabela-incompletos"></div>',
+      '    </section>',
+      '    <section class="vh-card" id="vh-card-paradas-analise">',
+      '      <h3><span>📍 Paradas por Motivo e por Fundo / Local (Descontadas do Ciclo)</span><span class="vh-card-head-actions"><span id="vh-paradas-total-badge">0m</span></span></h3>',
+      '      <div class="vh-table-wrap" id="vh-tabela-paradas-analise"></div>',
+      '    </section>',
+      '  </div>',
+      '</div>',
+      '<!-- MODAL DE PASSOS CRONOLÓGICOS DA TELEMETRIA REAL -->',
+      '<div class="vh-modal-backdrop hide" id="vh-modal-passos" role="dialog" aria-modal="true" aria-label="Passos Cronológicos da Viagem">',
+      '  <div class="vh-modal-box">',
+      '    <div class="vh-modal-head">',
+      '      <h3 id="vh-modal-passos-titulo">🧭 Passo a Passo da Telemetria</h3>',
+      '      <button type="button" class="vh-btn vh-btn-close" data-close-modal="vh-modal-passos">✕ Fechar</button>',
+      '    </div>',
+      '    <div class="vh-modal-body" id="vh-modal-passos-body"></div>',
+      '  </div>',
+      '</div>',
+      '<!-- MODAL DE EXPORTAÇÃO DO RELATÓRIO EXECUTIVO PDF -->',
+      '<div class="vh-modal-backdrop hide" id="vh-modal-relatorio" role="dialog" aria-modal="true" aria-label="Exportar Relatório Executivo PDF">',
+      '  <div class="vh-modal-box vh-modal-pdf">',
+      '    <div class="vh-modal-head">',
+      '      <div class="vh-modal-brand"><img src="/logo-branco-peres.png" alt="Branco Peres" onerror="this.src=\'/icons/logo.png\';this.onerror=null"><div><h3>📄 Relatório Executivo de Supervisão — Vinhaça</h3><small>Branco Peres Agronegócio · PDF Corporativo com Médias por Turno, Viagens Incompletas e Paradas c/ Fundo</small></div></div>',
+      '      <button type="button" class="vh-btn vh-btn-close" data-close-modal="vh-modal-relatorio">✕ Fechar</button>',
+      '    </div>',
+      '    <div class="vh-modal-body">',
+      '      <div class="vh-pdf-form-grid">',
+      '        <label><span>Data Inicial</span><input type="date" id="vh-pdf-data-ini" value="' + esc(vhSupervisaoData) + '"></label>',
+      '        <label><span>Data Final</span><input type="date" id="vh-pdf-data-fim" value="' + esc(vhSupervisaoData) + '"></label>',
+      '        <label><span>Turno</span><select id="vh-pdf-turno"><option value="todos">Todos os Turnos (T1 / T2 / T3)</option><option value="T1">Turno 1 (07h–15h)</option><option value="T2">Turno 2 (15h–23h)</option><option value="T3">Turno 3 (23h–07h)</option></select></label>',
+      '        <label class="vh-pdf-check"><input type="checkbox" id="vh-pdf-incluir-passos" checked><span>Incluir auditoria passo a passo (cada etapa/parada)</span></label>',
+      '      </div>',
+      '      <div class="vh-pdf-preview" id="vh-pdf-preview">Carregando prévia executiva...</div>',
+      '      <div class="vh-pdf-actions">',
+      '        <button type="button" class="vh-btn vh-btn-pdf" id="vh-btn-gerar-pdf-confirm">📥 Baixar PDF Corporativo</button>',
+      '        <button type="button" class="vh-btn" id="vh-btn-imprimir-rel">🖨️ Imprimir Prévia</button>',
+      '      </div>',
+      '    </div>',
       '  </div>',
       '</div>',
       '<!-- DOCK FLUTUANTE AUTOMATIZADO: Usina (25), Oficina (986), Lavador (929) e Posto (901/906) minimizados até houver apontamento -->',
@@ -1213,6 +1479,16 @@
 
     document.body.appendChild(div);
     overlayEl = div;
+
+    div.addEventListener('change', function (ev) {
+      if (!ev.target || !ev.target.id) return;
+      if (ev.target.id === 'vh-sup-data') {
+        vhSupervisaoData = ev.target.value || vhSupervisaoData;
+        atualizarRelatorioSupervisaoTela(true);
+      } else if (ev.target.id === 'vh-pdf-data-ini' || ev.target.id === 'vh-pdf-data-fim' || ev.target.id === 'vh-pdf-turno' || ev.target.id === 'vh-pdf-incluir-passos') {
+        atualizarPreviaPdfModal();
+      }
+    });
 
     // Delegação única para dock automatizado, cockpit 3D, minimizar tabelas e foco no mapa sem recriar listeners a cada 1s
     div.addEventListener('click', function (ev) {
@@ -1275,6 +1551,39 @@
           estacoesExpandidasManual[minKey] = false;
           renderizar();
         }
+        return;
+      }
+      var btnCloseModal = ev.target.closest('[data-close-modal]');
+      if (btnCloseModal) {
+        var mId = btnCloseModal.getAttribute('data-close-modal');
+        var mEl = mId ? overlayEl.querySelector('#' + mId) : null;
+        if (mEl) mEl.classList.add('hide');
+        return;
+      }
+      var btnVerPassos = ev.target.closest('[data-ver-passos]');
+      if (btnVerPassos) {
+        abrirModalPassos(btnVerPassos.getAttribute('data-ver-passos'), btnVerPassos.getAttribute('data-frota-label') || '');
+        return;
+      }
+      var btnSupTurno = ev.target.closest('[data-sup-turno]');
+      if (btnSupTurno) {
+        vhSupervisaoFiltroTurno = btnSupTurno.getAttribute('data-sup-turno') || 'ao_vivo';
+        overlayEl.querySelectorAll('[data-sup-turno]').forEach(function (b) {
+          b.classList.toggle('ativo', b.getAttribute('data-sup-turno') === vhSupervisaoFiltroTurno);
+        });
+        atualizarRelatorioSupervisaoTela(true);
+        return;
+      }
+      if (ev.target.closest('#vh-btn-relatorio-pdf') || ev.target.closest('#vh-btn-abrir-pdf-bar')) {
+        abrirModalRelatorioPdf();
+        return;
+      }
+      if (ev.target.closest('#vh-btn-gerar-pdf-confirm')) {
+        executarDownloadPdfModal();
+        return;
+      }
+      if (ev.target.closest('#vh-btn-imprimir-rel')) {
+        executarImpressaoModal();
         return;
       }
       var alvo = ev.target.closest('[data-eq]');
@@ -3013,7 +3322,7 @@
     } else {
       overlayEl.querySelector('#vh-tabela-ativos').innerHTML = [
         '<table class="vh-table"><thead><tr>',
-        '<th>Frota</th><th>Motorista</th><th>Fase</th><th>Apontamento / Status</th><th>Ag. Carreg.</th><th>Carregamento</th><th>Ida</th><th>Ag. Desc.</th><th>Descarga</th><th>Local / Trator</th><th>Volta</th>',
+        '<th>Frota</th><th>Motorista</th><th>Fase</th><th>Apontamento / Paradas (c/ Fundo)</th><th>Ag. Carreg.</th><th>Carregamento</th><th>Ida</th><th>Ag. Desc.</th><th>Descarga</th><th>Local / Trator</th><th>Volta</th><th>Líquido</th><th>Passos</th>',
         '</tr></thead><tbody>',
         ativos.map(function (c) {
           var tv = c.temposVivos || {};
@@ -3049,15 +3358,24 @@
           } else {
             apontTxt = (c.operacao || '—') + offSuf;
           }
+          var paradasAtivas = Array.isArray(c.paradas) ? c.paradas : [];
+          var chipsParadaAtivo = paradasAtivas.length
+            ? '<div class="vh-hist-paradas" style="margin-top:3px;">' + paradasAtivas.slice(0, 3).map(function (p) {
+              return renderizarChipParadaComFundo(p);
+            }).join('') + '</div>'
+            : '';
           var drvCell = c.operador
             ? '<span class="vh-table-driver">' + DRIVER_SVG + '<span>' + esc(c.operador) + '</span></span>'
             : '<span class="vh-table-driver vazio">Sem motorista</span>';
           var rowCls = c.alertaManutencaoForaUsina ? ' class="vh-row-manut-alerta"' : (naCidade ? ' class="vh-row-cidade"' : '');
+          var liqAtivo = Number(c.totalLiquidoMs != null ? c.totalLiquidoMs : c.totalMs) || 0;
+          var parAtivo = Number(c.totalParadasMs) || 0;
+          var chavePasso = c.cicloChave || c.numero;
           return '<tr' + rowCls + '>' +
             '<td>' + renderizarPlacaFrota(c.numero, { ciclo: c.cicloNumero || 1, tamanho: 'sm' }) + '</td>' +
             '<td>' + drvCell + '</td>' +
             '<td>' + esc((c.metaFase && c.metaFase.icone ? c.metaFase.icone + ' ' : '') + (c.metaFase ? c.metaFase.curto : c.fase)) + '</td>' +
-            '<td>' + esc(apontTxt) + '</td>' +
+            '<td><div>' + esc(apontTxt) + '</div>' + chipsParadaAtivo + '</td>' +
             '<td>' + (tv.aguardando_carregamento ? esc(TrackerMod.formatarMin(tv.aguardando_carregamento)) : '—') + '</td>' +
             '<td><b>' + (tv.carregando ? esc(TrackerMod.formatarMin(tv.carregando)) : '—') + '</b></td>' +
             '<td>' + (tv.ida_carregado ? esc(TrackerMod.formatarMin(tv.ida_carregado)) : '—') + '</td>' +
@@ -3065,13 +3383,17 @@
             '<td>' + (tv.descarregando ? esc(TrackerMod.formatarMin(tv.descarregando)) : '—') + '</td>' +
             '<td>' + esc(dest) + '</td>' +
             '<td>' + (tv.volta_vazio ? esc(TrackerMod.formatarMin(tv.volta_vazio)) : '—') + '</td>' +
+            '<td title="Líquido s/ paradas' + (parAtivo > 0 ? (' · Paradas descontadas: ' + TrackerMod.formatarMin(parAtivo)) : '') + '"><b class="vh-ciclo-liquido">' + esc(TrackerMod.formatarMin(liqAtivo)) + '</b></td>' +
+            '<td><button type="button" class="vh-step-btn" data-ver-passos="' + esc(chavePasso) + '" data-frota-label="Frota ' + esc(c.numero) + '">🧭 ' + ((c.passos && c.passos.length) || 1) + '</button></td>' +
             '</tr>';
         }).join(''),
         '</tbody></table>'
       ].join('');
     }
 
-    // 9) Tabela de Ciclos Fechados (com TODAS as paradas detalhadas + Total de Paradas + Ciclo Líquido descontando paradas)
+    // 9) Tabela de Ciclos Fechados (com TODAS as paradas detalhadas + Fundo + Total de Paradas + Ciclo Líquido descontando paradas)
+    var relTela = obterRelatorioTelaAtual(historico, ativos);
+    var histExibir = vhSupervisaoFiltroTurno === 'ao_vivo' ? historico : (relTela.viagensFechadas || []);
     var cardHist = overlayEl.querySelector('#vh-card-hist');
     var btnMinHist = overlayEl.querySelector('#vh-btn-min-hist');
     if (gridBottom) gridBottom.classList.toggle('hist-minimizado', tabelaHistMinimizada);
@@ -3079,35 +3401,29 @@
     if (btnMinHist) {
       btnMinHist.textContent = tabelaHistMinimizada ? '➕ Expandir' : '— Minimizar';
     }
-    overlayEl.querySelector('#vh-hist-count').textContent = String(historico.length);
+    overlayEl.querySelector('#vh-hist-count').textContent = String(histExibir.length);
     if (tabelaHistMinimizada) {
       // mantém tabela recolhida via CSS sem reescrever DOM desnecessariamente
-    } else if (!historico.length) {
+    } else if (!histExibir.length) {
       overlayEl.querySelector('#vh-tabela-hist').innerHTML =
         '<div class="vh-empty">Os ciclos completos aparecerão aqui assim que um caminhão retornar à Base Fundo 14.</div>';
     } else {
       overlayEl.querySelector('#vh-tabela-hist').innerHTML = [
         '<table class="vh-table"><thead><tr>',
-        '<th>Frota</th><th>Motorista</th><th>Ciclo</th><th>Carreg.</th><th>Ida</th><th>Ag. Desc.</th><th>Descarga</th><th>Fundo / Trator</th><th>Volta</th><th>Paradas no Ciclo</th><th>Total Paradas</th><th>Ciclo Líquido</th>',
+        '<th>Turno</th><th>Frota</th><th>Motorista</th><th>Ciclo</th><th>Ag.Car.</th><th>Carreg.</th><th>Ida</th><th>Ag.Desc.</th><th>Descarga</th><th>Fundo / Trator</th><th>Volta</th><th>Paradas no Ciclo (c/ Fundo)</th><th>Total Paradas</th><th>Ciclo Líquido</th><th>Passos</th>',
         '</tr></thead><tbody>',
-        historico.slice(0, 30).map(function (h) {
+        histExibir.slice(0, 40).map(function (h) {
           var t = h.tempos || {};
-          var hDrv = h.operador
-            ? '<span class="vh-table-driver">' + DRIVER_SVG + '<span>' + esc(h.operador) + '</span></span>'
+          var hMot = h.motorista || h.operador || '';
+          var hDrv = hMot
+            ? '<span class="vh-table-driver">' + DRIVER_SVG + '<span>' + esc(hMot) + '</span></span>'
             : '<span class="vh-table-driver vazio">—</span>';
           var listaParadas = Array.isArray(h.paradas) ? h.paradas : [];
           var totalParadasMs = Number(h.totalParadasMs) || 0;
           var liquidoMs = typeof h.totalLiquidoMs === 'number' ? h.totalLiquidoMs : (Number(h.totalMs) || 0);
           var brutoMs = typeof h.totalBrutoMs === 'number' ? h.totalBrutoMs : (liquidoMs + totalParadasMs);
           var paradasHtml = listaParadas.length
-            ? '<div class="vh-hist-paradas">' + listaParadas.map(function (p) {
-              var clsP = 'vh-stop-chip';
-              if (p.tipo === 'manutencao' || p.tipo === 'oficina_externa') clsP += ' manut';
-              else if (p.tipo === 'abastecimento' || p.tipo === 'lubrificacao') clsP += ' posto';
-              else if (p.tipo === 'lavagem') clsP += ' lavagem';
-              else if (p.tipo === 'refeicao' || p.tipo === 'checklist') clsP += ' apoio';
-              return '<span class="' + clsP + '">' + esc((p.icone ? p.icone + ' ' : '') + p.rotulo + ': ' + TrackerMod.formatarMin(p.duracaoMs)) + '</span>';
-            }).join('') + '</div>'
+            ? '<div class="vh-hist-paradas">' + listaParadas.map(renderizarChipParadaComFundo).join('') + '</div>'
             : '<span class="vh-stop-chip livre">✅ Sem paradas</span>';
           var totalParadasHtml = totalParadasMs > 0
             ? '<span class="vh-stop-total">' + esc(TrackerMod.formatarMin(totalParadasMs)) + '</span>'
@@ -3115,10 +3431,15 @@
           var tipLiq = totalParadasMs > 0
             ? 'Ciclo líquido (sem paradas): ' + TrackerMod.formatarMin(liquidoMs) + ' · Bruto: ' + TrackerMod.formatarMin(brutoMs) + ' · Descontado: ' + TrackerMod.formatarMin(totalParadasMs)
             : 'Ciclo completo sem paradas registradas';
+          var turnoTag = h.turnoCodigo || (TrackerMod.obterTurnoVinhaca ? TrackerMod.obterTurnoVinhaca(h.encerradoEm || h.iniciadoEm).codigo : '—');
+          var hNum = h.frota || h.numero;
+          var hKey = h.cicloChave || h.id || hNum;
           return '<tr>' +
-            '<td>' + renderizarPlacaFrota(h.numero, { tamanho: 'sm' }) + '</td>' +
+            '<td><span class="vh-turno-badge ' + esc(String(turnoTag).toLowerCase()) + '">' + esc(turnoTag) + '</span></td>' +
+            '<td>' + renderizarPlacaFrota(hNum, { tamanho: 'sm' }) + '</td>' +
             '<td>' + hDrv + '</td>' +
-            '<td>#' + esc(h.cicloNumero) + '</td>' +
+            '<td>#' + esc(h.cicloNumero || 1) + '</td>' +
+            '<td>' + (t.aguardando_carregamento ? esc(TrackerMod.formatarMin(t.aguardando_carregamento)) : '0s') + '</td>' +
             '<td>' + esc(TrackerMod.formatarMin(t.carregando)) + '</td>' +
             '<td>' + esc(TrackerMod.formatarMin(t.ida_carregado)) + '</td>' +
             '<td>' + (t.aguardando_descarregamento ? esc(TrackerMod.formatarMin(t.aguardando_descarregamento)) : '0s') + '</td>' +
@@ -3127,11 +3448,281 @@
             '<td>' + esc(TrackerMod.formatarMin(t.volta_vazio)) + '</td>' +
             '<td class="vh-td-paradas">' + paradasHtml + '</td>' +
             '<td>' + totalParadasHtml + '</td>' +
-            '<td title="' + esc(tipLiq) + '"><b class="vh-ciclo-liquido">' + esc(TrackerMod.formatarMin(liquidoMs)) + '</b></td>' +
+            '<td title="' + esc(tipLiq) + '"><b class="vh-ciclo-liquido">' + esc(TrackerMod.formatarMin(liquidoMs)) + '</b>' + (totalParadasMs > 0 ? '<div class="vh-bruto-sub">bruto ' + esc(TrackerMod.formatarMin(brutoMs)) + '</div>' : '') + '</td>' +
+            '<td><button type="button" class="vh-step-btn" data-ver-passos="' + esc(hKey) + '" data-frota-label="Frota ' + esc(hNum) + ' · Ciclo #' + esc(h.cicloNumero || 1) + '">🧭 Passos</button></td>' +
             '</tr>';
         }).join(''),
         '</tbody></table>'
       ].join('');
+    }
+
+    // 10) Painéis de Supervisão: Cards T1/T2/T3, Viagens Incompletas e Paradas por Motivo / Fundo
+    renderizarPaineisSupervisao(relTela);
+    atualizarBadgeDbSync();
+  }
+
+  function renderizarChipParadaComFundo(p) {
+    if (!p) return '';
+    var clsP = 'vh-stop-chip';
+    if (p.tipo === 'manutencao' || p.tipo === 'oficina_externa') clsP += ' manut';
+    else if (p.tipo === 'abastecimento' || p.tipo === 'lubrificacao') clsP += ' posto';
+    else if (p.tipo === 'lavagem') clsP += ' lavagem';
+    else if (p.tipo === 'refeicao' || p.tipo === 'checklist') clsP += ' apoio';
+    var fundoTxt = p.fundoRotulo || p.local || '';
+    var fundoTag = fundoTxt ? ' <span class="vh-stop-fundo">📍 ' + esc(fundoTxt) + '</span>' : '';
+    return '<span class="' + clsP + '">' + esc((p.icone ? p.icone + ' ' : '') + (p.rotulo || 'Parada') + ': ' + TrackerMod.formatarMin(p.duracaoMs)) + fundoTag + '</span>';
+  }
+
+  function obterRelatorioTelaAtual(historicoAtual, ativosAtual) {
+    var chave = vhSupervisaoData + '|' + vhSupervisaoFiltroTurno;
+    if (vhSupervisaoFiltroTurno !== 'ao_vivo' && vhRelatorioRemoto && vhRelatorioRemotoChave === chave) {
+      return vhRelatorioRemoto;
+    }
+    var turnoFiltro = (vhSupervisaoFiltroTurno === 'T1' || vhSupervisaoFiltroTurno === 'T2' || vhSupervisaoFiltroTurno === 'T3')
+      ? vhSupervisaoFiltroTurno
+      : 'todos';
+    var incs = !modoSimulacao && typeof trackerReal.obterIncompletos === 'function'
+      ? trackerReal.obterIncompletos({ incluirAtivos: true })
+      : (simulador ? (simulador.obterEstado().incompletos || []) : []);
+    return TrackerMod.calcularResumoTurnos(historicoAtual || [], incs, {
+      dataInicio: vhSupervisaoData,
+      dataFim: vhSupervisaoData,
+      turnoFiltro: turnoFiltro
+    });
+  }
+
+  function atualizarRelatorioSupervisaoTela(forcarRemoto) {
+    if (vhSupervisaoFiltroTurno === 'ao_vivo') {
+      vhRelatorioRemoto = null;
+      vhRelatorioRemotoChave = '';
+      renderizar();
+      return;
+    }
+    var chave = vhSupervisaoData + '|' + vhSupervisaoFiltroTurno;
+    if (!forcarRemoto && vhRelatorioRemotoChave === chave) return;
+    if (vhRelatorioCarregando) return;
+    vhRelatorioCarregando = true;
+    var turnoFil = (vhSupervisaoFiltroTurno === 'T1' || vhSupervisaoFiltroTurno === 'T2' || vhSupervisaoFiltroTurno === 'T3')
+      ? vhSupervisaoFiltroTurno
+      : 'todos';
+    buscarRelatorioSupervisaoAsync({
+      dataInicio: vhSupervisaoData,
+      dataFim: vhSupervisaoData,
+      turno: turnoFil,
+      incluirPassos: false
+    }).then(function (rel) {
+      vhRelatorioRemoto = rel;
+      vhRelatorioRemotoChave = chave;
+      vhRelatorioCarregando = false;
+      if (aberto) renderizar();
+    }).catch(function () {
+      vhRelatorioCarregando = false;
+    });
+  }
+
+  function renderizarPaineisSupervisao(rel) {
+    if (!overlayEl || !rel) return;
+    var gridT = overlayEl.querySelector('#vh-turno-resumo-grid');
+    if (gridT) {
+      var turnos = Array.isArray(rel.mediasPorTurno) ? rel.mediasPorTurno : [];
+      gridT.innerHTML = turnos.map(function (t) {
+        var ativoCard = vhSupervisaoFiltroTurno === t.turnoCodigo ? ' ativo' : '';
+        return '<div class="vh-turno-card' + ativoCard + '" data-sup-turno="' + esc(t.turnoCodigo) + '">' +
+          '<div class="vh-turno-card-head"><strong>' + esc(t.turnoCodigo) + '</strong><span>' + esc(t.janela || '') + '</span></div>' +
+          '<div class="vh-turno-card-kpis">' +
+          '<div><small>Média Líq.</small><b>' + esc(t.mediaLiquidaMs ? TrackerMod.formatarMin(t.mediaLiquidaMs) : '—') + '</b></div>' +
+          '<div><small>Fechados</small><b>' + esc(t.ciclosFechados || 0) + '</b></div>' +
+          '<div><small>Incompl.</small><b class="' + ((t.viagensIncompletas || 0) > 0 ? 'warn' : '') + '">' + esc(t.viagensIncompletas || 0) + '</b></div>' +
+          '<div><small>Paradas</small><b class="danger">' + esc(t.totalParadasMs ? TrackerMod.formatarMin(t.totalParadasMs) : '0s') + '</b></div>' +
+          '</div>' +
+          '</div>';
+      }).join('');
+    }
+
+    var incs = Array.isArray(rel.viagensIncompletas) ? rel.viagensIncompletas : [];
+    var cntInc = overlayEl.querySelector('#vh-incompletos-count');
+    if (cntInc) cntInc.textContent = String(incs.length);
+    var tabInc = overlayEl.querySelector('#vh-tabela-incompletos');
+    if (tabInc) {
+      if (!incs.length) {
+        tabInc.innerHTML = '<div class="vh-empty">Nenhuma viagem incompleta nos turnos filtrados.</div>';
+      } else {
+        tabInc.innerHTML = [
+          '<table class="vh-table"><thead><tr>',
+          '<th>Turno</th><th>Frota</th><th>Motorista</th><th>Última Fase</th><th>Último Fundo / Local</th><th>Produtivo</th><th>Paradas (c/ Fundo)</th><th>Situação</th>',
+          '</tr></thead><tbody>',
+          incs.slice(0, 25).map(function (inc) {
+            var ps = Array.isArray(inc.paradas) && inc.paradas.length
+              ? '<div class="vh-hist-paradas">' + inc.paradas.map(renderizarChipParadaComFundo).join('') + '</div>'
+              : '<span class="vh-stop-chip livre">Sem paradas</span>';
+            return '<tr>' +
+              '<td><span class="vh-turno-badge ' + esc(String(inc.turnoCodigo || '').toLowerCase()) + '">' + esc(inc.turnoCodigo || '—') + '</span></td>' +
+              '<td>' + renderizarPlacaFrota(inc.frota || inc.numero, { tamanho: 'sm' }) + '</td>' +
+              '<td>' + esc(inc.motorista || inc.operador || '—') + '</td>' +
+              '<td>' + esc(inc.ultimaFase || '—') + '</td>' +
+              '<td>' + esc(inc.ultimoFundo || inc.localAtual || '—') + '</td>' +
+              '<td><b>' + esc(TrackerMod.formatarMin(inc.tempoProdutivoMs != null ? inc.tempoProdutivoMs : inc.totalLiquidoMs)) + '</b></td>' +
+              '<td class="vh-td-paradas">' + ps + '</td>' +
+              '<td><span class="vh-inc-badge">' + esc(inc.situacaoRotulo || inc.motivoIncompleto || 'Incompleta') + '</span></td>' +
+              '</tr>';
+          }).join(''),
+          '</tbody></table>'
+        ].join('');
+      }
+    }
+
+    var pFundos = Array.isArray(rel.paradasPorFundo) ? rel.paradasPorFundo : [];
+    var pMotivos = Array.isArray(rel.paradasPorMotivo) ? rel.paradasPorMotivo : [];
+    var totBadge = overlayEl.querySelector('#vh-paradas-total-badge');
+    if (totBadge) totBadge.textContent = TrackerMod.formatarMin((rel.kpisGerais && rel.kpisGerais.totalParadasMs) || 0);
+    var tabPar = overlayEl.querySelector('#vh-tabela-paradas-analise');
+    if (tabPar) {
+      if (!pFundos.length && !pMotivos.length) {
+        tabPar.innerHTML = '<div class="vh-empty">Nenhuma parada registrada no período.</div>';
+      } else {
+        tabPar.innerHTML = [
+          '<table class="vh-table"><thead><tr>',
+          '<th>📍 Fundo / Local da Parada</th><th>Ocorr.</th><th>Principais Motivos</th><th>Tempo Descontado</th><th>%</th>',
+          '</tr></thead><tbody>',
+          pFundos.slice(0, 15).map(function (f) {
+            return '<tr>' +
+              '<td><b>' + esc(f.fundoRotulo || 'Não identificado') + '</b></td>' +
+              '<td>' + esc(f.qtd || 0) + '</td>' +
+              '<td>' + esc(f.principaisMotivos || '—') + '</td>' +
+              '<td><span class="vh-stop-total">' + esc(TrackerMod.formatarMin(f.duracaoMs)) + '</span></td>' +
+              '<td>' + esc(f.pct || 0) + '%</td>' +
+              '</tr>';
+          }).join(''),
+          '</tbody></table>'
+        ].join('');
+      }
+    }
+  }
+
+  function formatarHoraSimplesBrt(ts) {
+    var n = Number(ts);
+    if (!Number.isFinite(n) || n <= 0) return '--:--';
+    var d = new Date(n - 3 * 3600 * 1000);
+    var hh = d.getUTCHours();
+    var mm = d.getUTCMinutes();
+    return (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm;
+  }
+
+  function abrirModalPassos(chaveOuFrota, tituloLabel) {
+    if (!overlayEl) return;
+    var modal = overlayEl.querySelector('#vh-modal-passos');
+    var tit = overlayEl.querySelector('#vh-modal-passos-titulo');
+    var body = overlayEl.querySelector('#vh-modal-passos-body');
+    if (!modal || !body) return;
+    if (tit) tit.textContent = '🧭 Passos Cronológicos — ' + (tituloLabel || chaveOuFrota);
+    modal.classList.remove('hide');
+
+    function renderListaPassos(passos) {
+      if (!passos || !passos.length) {
+        body.innerHTML = '<div class="vh-empty">Nenhum passo cronológico registrado para esta viagem ainda.</div>';
+        return;
+      }
+      body.innerHTML = '<div class="vh-steps-timeline">' + passos.map(function (p) {
+        var cls = p.ehParada ? 'parada' : 'produtivo';
+        return '<div class="vh-step-item ' + cls + '">' +
+          '<div class="vh-step-time">' + esc(formatarHoraSimplesBrt(p.inicioEm)) + ' – ' + esc(formatarHoraSimplesBrt(p.fimEm)) + '</div>' +
+          '<div class="vh-step-main">' +
+          '<div class="vh-step-title"><strong>' + esc(p.ehParada ? ('PARADA · ' + (p.paradaRotulo || p.fase)) : (p.fase || 'Etapa')) + '</strong><span>' + esc(TrackerMod.formatarMin(p.duracaoMs)) + '</span></div>' +
+          '<div class="vh-step-meta">📍 ' + esc(p.fundoRotulo || p.localDesc || '—') +
+          (p.tratorFrota ? (' · Trator ' + esc(p.tratorFrota)) : '') +
+          (p.velMaxKmh ? (' · Máx ' + esc(p.velMaxKmh) + ' km/h') : '') +
+          (p.ehParada ? ' · <b>Descontada do ciclo líquido</b>' : '') + '</div>' +
+          '</div></div>';
+      }).join('') + '</div>';
+    }
+
+    var locais = typeof trackerReal.obterPassosCiclo === 'function' ? trackerReal.obterPassosCiclo(chaveOuFrota) : [];
+    if (locais.length || modoSimulacao || typeof fetch !== 'function') {
+      renderListaPassos(locais);
+      return;
+    }
+    body.innerHTML = '<div class="vh-empty">⏳ Buscando histórico passo a passo no banco de dados...</div>';
+    fetch(SESSION_ENDPOINT + '?acao=vinhaca_db&op=detalhe&cicloChave=' + encodeURIComponent(String(chaveOuFrota)), {
+      method: 'GET',
+      headers: headersApiVinhaca(false)
+    }).then(function (r) { return r.ok ? r.json().catch(function () { return null; }) : null; })
+      .then(function (j) { renderListaPassos(j && Array.isArray(j.passos) ? j.passos : []); })
+      .catch(function () { renderListaPassos([]); });
+  }
+
+  var ultimoRelatorioModalPdf = null;
+
+  function abrirModalRelatorioPdf() {
+    if (!overlayEl) return;
+    var modal = overlayEl.querySelector('#vh-modal-relatorio');
+    if (!modal) return;
+    var iniEl = overlayEl.querySelector('#vh-pdf-data-ini');
+    var fimEl = overlayEl.querySelector('#vh-pdf-data-fim');
+    var turEl = overlayEl.querySelector('#vh-pdf-turno');
+    if (iniEl) iniEl.value = vhSupervisaoData;
+    if (fimEl) fimEl.value = vhSupervisaoData;
+    if (turEl && (vhSupervisaoFiltroTurno === 'T1' || vhSupervisaoFiltroTurno === 'T2' || vhSupervisaoFiltroTurno === 'T3')) {
+      turEl.value = vhSupervisaoFiltroTurno;
+    } else if (turEl) {
+      turEl.value = 'todos';
+    }
+    modal.classList.remove('hide');
+    atualizarPreviaPdfModal();
+  }
+
+  function atualizarPreviaPdfModal() {
+    if (!overlayEl) return;
+    var prev = overlayEl.querySelector('#vh-pdf-preview');
+    var ini = (overlayEl.querySelector('#vh-pdf-data-ini') || {}).value || vhSupervisaoData;
+    var fim = (overlayEl.querySelector('#vh-pdf-data-fim') || {}).value || ini;
+    var tur = (overlayEl.querySelector('#vh-pdf-turno') || {}).value || 'todos';
+    var incPassos = Boolean((overlayEl.querySelector('#vh-pdf-incluir-passos') || {}).checked);
+    if (prev) prev.innerHTML = '⏳ Consolidando médias por turno, viagens incompletas e paradas por fundo...';
+    buscarRelatorioSupervisaoAsync({ dataInicio: ini, dataFim: fim, turno: tur, incluirPassos: incPassos })
+      .then(function (rel) {
+        ultimoRelatorioModalPdf = rel;
+        if (!prev || !rel) return;
+        var k = rel.kpisGerais || {};
+        prev.innerHTML =
+          '<div class="vh-pdf-prev-grid">' +
+          '<div><span>Ciclos Fechados</span><strong>' + esc(k.ciclosFechados || 0) + '</strong></div>' +
+          '<div><span>Viagens Incompletas</span><strong>' + esc(k.viagensIncompletas || 0) + '</strong></div>' +
+          '<div><span>Média Líquida (s/ paradas)</span><strong>' + esc(TrackerMod.formatarMin(k.mediaLiquidaMs)) + '</strong></div>' +
+          '<div><span>Total Paradas Descontadas</span><strong>' + esc(TrackerMod.formatarMin(k.totalParadasMs)) + '</strong></div>' +
+          '<div><span>Fundos c/ Paradas</span><strong>' + esc((rel.paradasPorFundo || []).length) + '</strong></div>' +
+          '<div><span>Eficiência Líquida</span><strong>' + esc(k.eficienciaLiquidaPct || 0) + '%</strong></div>' +
+          '</div>' +
+          '<p class="vh-pdf-prev-note">Fonte: <b>' + esc((rel.origem && rel.origem.rotulo) || 'Telemetria Real') + '</b> · Período: <b>' + esc((rel.periodo && rel.periodo.rotulo) || '') + '</b></p>';
+      });
+  }
+
+  function executarDownloadPdfModal() {
+    if (!window.MonitoramentoVinhacaPDF) return;
+    var btn = overlayEl ? overlayEl.querySelector('#vh-btn-gerar-pdf-confirm') : null;
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Gerando PDF...'; }
+    var ini = (overlayEl.querySelector('#vh-pdf-data-ini') || {}).value || vhSupervisaoData;
+    var fim = (overlayEl.querySelector('#vh-pdf-data-fim') || {}).value || ini;
+    var tur = (overlayEl.querySelector('#vh-pdf-turno') || {}).value || 'todos';
+    var incPassos = Boolean((overlayEl.querySelector('#vh-pdf-incluir-passos') || {}).checked);
+    var prom = ultimoRelatorioModalPdf
+      ? Promise.resolve(ultimoRelatorioModalPdf)
+      : buscarRelatorioSupervisaoAsync({ dataInicio: ini, dataFim: fim, turno: tur, incluirPassos: incPassos });
+    prom.then(function (rel) {
+      return window.MonitoramentoVinhacaPDF.baixarRelatorioPdf(rel, { incluirPassos: incPassos });
+    }).finally(function () {
+      if (btn) { btn.disabled = false; btn.textContent = '📥 Baixar PDF Corporativo'; }
+    });
+  }
+
+  function executarImpressaoModal() {
+    if (!window.MonitoramentoVinhacaPDF || !ultimoRelatorioModalPdf) return;
+    var html = window.MonitoramentoVinhacaPDF.gerarHtmlImpressao(ultimoRelatorioModalPdf);
+    var win = window.open('', '_blank', 'width=1100,height=780');
+    if (win) {
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+      setTimeout(function () { try { win.print(); } catch (_e) { /* ignore */ } }, 350);
     }
   }
 
@@ -3167,7 +3758,10 @@
     atualizarBotoesModo();
     renderizar();
     iniciarTicker();
-    if (!modoSimulacao) iniciarSyncVinhacaSupabase();
+    if (!modoSimulacao) {
+      iniciarSyncVinhacaSupabase();
+      iniciarSyncVinhacaDb();
+    }
   }
 
   function iniciarPaginaDedicada() {
@@ -3187,6 +3781,7 @@
       try { canalLegado.postMessage({ type: 'pedir-frota' }); } catch (_err) { /* ignore */ }
     }
     iniciarTelemetriaDireta();
+    iniciarSyncVinhacaDb();
   }
 
   function abrirNovaAba() {
@@ -3199,6 +3794,7 @@
     aberto = false;
     pararTicker();
     pararSyncVinhacaSupabase();
+    pararSyncVinhacaDb();
     if (overlayEl) overlayEl.classList.add('hide');
   }
 
@@ -3221,17 +3817,19 @@
     var mesclados = mesclarListaNaFrotaReal(relevantes);
     ultimaFrotaReal = mesclados;
     var temVinhaca = mesclados.some(TrackerMod.ehCaminhaoVinhaca);
+    var resProc = null;
     if (temVinhaca) {
       origemTelemetria = origemTelemetria || 'mapa';
       estadoTelemetriaDireta = 'ok';
       erroTelemetriaDireta = '';
-      trackerReal.processarFrota(mesclados, ultimoTsReal);
+      resProc = trackerReal.processarFrota(mesclados, ultimoTsReal);
     }
     if (!modoPaginaDedicada) {
       transmitirFrotaAoVivo(mesclados, ultimoTsReal);
     }
-    if (mesclados.length) {
+    if (mesclados.length && aberto && !modoSimulacao) {
       agendarPublicacaoVinhacaSync(mesclados, false);
+      agendarGravacaoVinhacaDb(Boolean(resProc && resProc.fechadosAgora && resProc.fechadosAgora.length));
     }
     if (aberto && !modoSimulacao) renderizar();
   }
@@ -3243,6 +3841,7 @@
     fechar: fechar,
     atualizarFrota: atualizarFrota,
     atualizarTelemetriaAgora: function () { return buscarTelemetriaSgpaDireta(true); },
+    abrirRelatorioPdf: abrirModalRelatorioPdf,
     estaAberto: function () { return aberto; },
     trackerReal: trackerReal
   };
