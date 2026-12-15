@@ -2542,6 +2542,54 @@
         incompletos.sort(function (a, b) { return (b.encerradoEm || b.iniciadoEm || 0) - (a.encerradoEm || a.iniciadoEm || 0); });
         if (incompletos.length > 100) incompletos.length = 100;
       }
+      if (Array.isArray(respostaTurno.ativos)) {
+        respostaTurno.ativos.forEach(function (a) {
+          if (!a || !a.cicloChave) return;
+          var num = String(a.frota || a.numero || '').trim();
+          if (!num) return;
+          var atual = ativos.get(num);
+          var tsDb = Number(a.encerradoEm || a.updatedAt || (a.iniciadoEm ? a.iniciadoEm + (Number(a.totalBrutoMs) || 0) : 0)) || Date.now();
+          if (atual && atual.cicloChave === a.cicloChave && (atual.ultimoTs || 0) >= tsDb) {
+            return;
+          }
+          if (atual && (atual.ultimoTs || 0) > tsDb + 60 * 1000) {
+            return;
+          }
+          var faseDb = a.ultimaFase && Object.prototype.hasOwnProperty.call(FASE_META, a.ultimaFase)
+            ? a.ultimaFase
+            : FASES.NA_USINA;
+          var cNovo = criarCicloVazio(num, a.nome || ('Scania Branco Vinhaça ' + num), Number(a.cicloNumero) || 1, Number(a.iniciadoEm) || tsDb, faseDb);
+          cNovo.cicloChave = a.cicloChave;
+          cNovo.dataOperacional = a.dataOperacional || cNovo.dataOperacional;
+          cNovo.turnoCodigo = a.turnoCodigo || cNovo.turnoCodigo;
+          cNovo.turnoChave = a.turnoChave || cNovo.turnoChave;
+          cNovo.cruzouTurno = Boolean(a.cruzouTurno);
+          cNovo.operador = a.motorista || a.operador || '';
+          cNovo.fundoDestino = a.fundoDestino || '';
+          cNovo.fundoAtualRotulo = a.ultimoFundo || a.fundoDestino || '';
+          cNovo.localAtual = a.localAtual || a.ultimoFundo || '';
+          cNovo.tratorFrota = a.tratorFrota || '';
+          cNovo.tratorOperador = a.tratorOperador || '';
+          var tDb = a.tempos || {};
+          cNovo.tempos.aguardando_carregamento = Number(tDb.aguardando_carregamento) || 0;
+          cNovo.tempos.carregando = Number(tDb.carregando) || 0;
+          cNovo.tempos.ida_carregado = Number(tDb.ida_carregado) || 0;
+          cNovo.tempos.aguardando_descarregamento = Number(tDb.aguardando_descarregamento) || 0;
+          cNovo.tempos.descarregando = Number(tDb.descarregando) || 0;
+          cNovo.tempos.volta_vazio = Number(tDb.volta_vazio) || 0;
+          cNovo.carregamentoConcluido = cNovo.tempos.carregando > 0 || cNovo.tempos.ida_carregado > 0 || cNovo.tempos.descarregando > 0;
+          cNovo.descarregou = cNovo.tempos.descarregando > 0 || faseDb === FASES.DESCARREGANDO;
+          cNovo.esteveEmVolta = cNovo.tempos.volta_vazio > 0 || faseDb === FASES.VOLTA_VAZIO;
+          cNovo.paradasDetalhadas = Array.isArray(a.paradas) ? a.paradas.map(function (p) { return Object.assign({}, p); }) : [];
+          cNovo.ultimoTs = tsDb;
+          cNovo._dirty = false;
+          ativos.set(num, cNovo);
+          if ((contadorCiclos.get(num) || 0) < cNovo.cicloNumero) {
+            contadorCiclos.set(num, cNovo.cicloNumero);
+          }
+          alterou = true;
+        });
+      }
       if (alterou) salvar();
       return alterou;
     }

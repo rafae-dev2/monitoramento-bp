@@ -3,6 +3,7 @@ import { acceptsDeviceAlarm, buildPushPayload, normalizeAlertResponse, toDatabas
 import { createPushStore } from '../lib/push-store.mjs';
 import { fetchOfficialAlarms } from '../lib/push-sgpa.mjs';
 import { readRuntimeEnv } from '../lib/push-runtime.mjs';
+import { coletarVinhacaAutonomo } from '../lib/vinhaca-collector.mjs';
 
 const ENV_NAMES = [
   'SOLINF_USER', 'SOLINF_PASS', 'CLIENT_OWNER', 'CLIENT_NAME', 'AUTH_API', 'SGPA_API',
@@ -176,20 +177,30 @@ async function finishQuietly(store, occurrenceId, deviceId, status, error) {
 }
 
 export default async function handler() {
+  let pushResult = null;
+  let vinhacaResult = null;
+
   try {
-    const result = await runPushMonitor();
-    console.log('[push-monitor]', JSON.stringify(result));
-    return new Response(JSON.stringify(result), {
-      status: result.ok ? 200 : 503,
-      headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
-    });
+    pushResult = await runPushMonitor();
   } catch (error) {
-    console.error('[push-monitor] execution failed:', error && error.message ? error.message : 'unknown error');
-    return new Response(JSON.stringify({ ok: false, error: 'monitor-failed' }), {
-      status: 500,
-      headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
-    });
+    console.error('[push-monitor] push failed:', error && error.message ? error.message : 'unknown error');
+    pushResult = { ok: false, error: 'monitor-failed' };
   }
+
+  try {
+    vinhacaResult = await coletarVinhacaAutonomo();
+  } catch (error) {
+    console.error('[push-monitor] vinhaca-24h failed:', error && error.message ? error.message : 'unknown error');
+    vinhacaResult = { ok: false, error: error && error.message ? error.message : 'vinhaca-collector-failed' };
+  }
+
+  const ok = Boolean((pushResult && pushResult.ok) || (vinhacaResult && vinhacaResult.ok));
+  const payload = { ok, push: pushResult, vinhaca: vinhacaResult };
+  console.log('[push-monitor]', JSON.stringify(payload));
+  return new Response(JSON.stringify(payload), {
+    status: ok ? 200 : 503,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+  });
 }
 
 export const config = { schedule: '* * * * *' };

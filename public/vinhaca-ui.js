@@ -770,8 +770,8 @@
       return;
     }
     if (vhDbVia === 'supabase_rpc') {
-      pill.textContent = '🗄️ Supabase Real · ' + vhDbUltimoSyncTxt;
-      pill.title = 'Ciclos, paradas com fundo e passos cronológicos persistidos no Supabase.';
+      pill.textContent = '🗄️ Supabase 24h · ' + vhDbUltimoSyncTxt;
+      pill.title = 'Coleta automática 24h ativa no servidor (mesmo com navegadores fechados) + ciclos, paradas com fundo e passos salvos no Supabase.';
     } else if (vhDbVia === 'memoria_borda') {
       pill.textContent = vhDbMigracaoPendente ? '🗄️ Borda (aplicar SQL)' : ('🗄️ Borda Ativa · ' + vhDbUltimoSyncTxt);
       pill.title = vhDbMigracaoPendente
